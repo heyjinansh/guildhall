@@ -12,38 +12,8 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { parseDocument, stringify } from 'yaml';
-import { ZodError, ZodTypeAny } from 'zod';
 import { ProjectSchema, SpecialistSchema, VariantSchema } from '../src/core/schema';
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
-
-async function readJson(req: IncomingMessage): Promise<unknown> {
-  let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 1_000_000) throw new HttpError(413, 'body too large');
-  }
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new HttpError(400, 'invalid JSON');
-  }
-}
-
-function validate<T extends ZodTypeAny>(schema: T, data: unknown) {
-  try {
-    return schema.parse(data);
-  } catch (e) {
-    if (e instanceof ZodError) {
-      throw new HttpError(422, e.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; '));
-    }
-    throw e;
-  }
-}
+import { HttpError, readJson, sendError, sendJson, validate } from './http';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 
@@ -107,11 +77,7 @@ export function workforceApi(): Plugin {
     configureServer(server) {
       const h = createHandlers(server.config.root);
       server.middlewares.use('/api/workforce', async (req: IncomingMessage, res: ServerResponse, next) => {
-        const send = (status: number, payload: unknown) => {
-          res.statusCode = status;
-          res.setHeader('content-type', 'application/json');
-          res.end(JSON.stringify(payload));
-        };
+        const send = (status: number, payload: unknown) => sendJson(res, status, payload);
         try {
           if (req.method !== 'POST') return next();
           const url = req.url ?? '/';
@@ -122,7 +88,7 @@ export function workforceApi(): Plugin {
             return send(201, await h.addVariant(decodeURIComponent(m[1]), await readJson(req)));
           return send(404, { error: 'not found' });
         } catch (e) {
-          send(e instanceof HttpError ? e.status : 500, { error: e instanceof Error ? e.message : String(e) });
+          sendError(res, e);
         }
       });
     },
