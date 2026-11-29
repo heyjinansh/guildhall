@@ -50,6 +50,8 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
   const [editing, setEditing] = useState<Partial<Summary> | null>(null);
   const [showGoogle, setShowGoogle] = useState(false);
   const [tests, setTests] = useState<Record<string, string>>({});
+  /** A connection waiting to sign in once Google sign-in is set up. */
+  const [signInFor, setSignInFor] = useState<string | null>(null);
 
   const load = () =>
     api<Data>('/api/connections/')
@@ -86,6 +88,16 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
     load();
   };
 
+  /** Google sign-in for a connection. If Google isn't set up yet, show that first and sign in right after. */
+  const signIn = (id: string, configured = !!data?.google.configured) => {
+    if (configured) {
+      if (!openSignIn(id)) setError('Your browser blocked the sign-in window. Press “Sign in with Google” again.');
+      return;
+    }
+    setSignInFor(id);
+    setShowGoogle(true);
+  };
+
   const remove = async (c: Summary) => {
     if (!confirm(`Remove ${c.name}? Its saved credentials are deleted too. Agents lose access immediately.`)) return;
     await api(`/api/connections/${c.id}`, { method: 'DELETE' }).catch((e) => setError(e.message));
@@ -113,9 +125,11 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
               agents={agents}
               existing={data?.connections ?? []}
               onCancel={() => setEditing(null)}
-              onSaved={() => {
+              onSaved={(id, kind) => {
                 setEditing(null);
                 load();
+                // A new Google connection goes straight on to sign-in.
+                if (isGoogle(kind) && !editing.id) signIn(id);
               }}
             />
           ) : (
@@ -133,9 +147,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                         {isGoogle(c.kind) && (
                           <button
                             className={c.status.needsSignIn ? 'primary-sm' : ''}
-                            disabled={!data.google.configured}
-                            title={data.google.configured ? '' : 'Set up Google sign-in first'}
-                            onClick={() => window.open(`/api/connections/${c.id}/signin`, '_blank', 'noopener=no')}
+                            onClick={() => signIn(c.id)}
                           >
                             {c.account ? 'Sign in again' : 'Sign in with Google'}
                           </button>
@@ -170,7 +182,18 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                 </button>
               </div>
               {(showGoogle || (data && !data.google.configured && data.connections.some((c) => isGoogle(c.kind)))) && (
-                <GoogleSetup configured={!!data?.google.configured} onSaved={load} />
+                <GoogleSetup
+                  configured={!!data?.google.configured}
+                  waiting={signInFor ? data?.connections.find((c) => c.id === signInFor)?.name ?? signInFor : undefined}
+                  onSaved={() => {
+                    load();
+                    if (signInFor) {
+                      signIn(signInFor, true);
+                      setSignInFor(null);
+                      setShowGoogle(false);
+                    }
+                  }}
+                />
               )}
             </>
           )}
@@ -180,13 +203,16 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
   );
 }
 
-function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: () => void }) {
+const openSignIn = (id: string) => !!window.open(`/api/connections/${id}/signin`, '_blank', 'noopener=no');
+
+function GoogleSetup({ configured, waiting, onSaved }: { configured: boolean; waiting?: string; onSaved: () => void }) {
   const [json, setJson] = useState('');
+  const readFile = async (f?: File) => f && setJson(await f.text());
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const save = async () => {
     try {
       await api('/api/connections/google-client', { method: 'PUT', body: JSON.stringify({ json }) });
-      setMsg({ ok: true, text: 'Saved. Now press “Sign in with Google” on each Gmail and Drive connection.' });
+      setMsg({ ok: true, text: waiting ? 'Saved. Opening Google sign-in…' : 'Saved. Now press “Sign in with Google” on each Gmail and Drive connection.' });
       setJson('');
       onSaved();
     } catch (e) {
@@ -196,6 +222,12 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
   return (
     <div className="conn-setup">
       <h3>Google sign-in {configured && <span className="ok small">✓ set up</span>}</h3>
+      {waiting && (
+        <div className="result small">
+          One step before signing in {waiting}: Google needs a sign-in app of your own. Do this once (it covers every Gmail and Drive
+          connection), save, and Google sign-in opens straight after.
+        </div>
+      )}
       <p className="small muted">
         One-time, about 5 minutes. Google requires your own sign-in app so your mail and files go straight from Google to your Mac.
       </p>
@@ -217,7 +249,11 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
         </li>
       </ol>
       <label className="field">
-        <span>OAuth client JSON</span>
+        <span>The downloaded file (client_secret_….json)</span>
+        <input type="file" accept=".json,application/json" onChange={(e) => readFile(e.target.files?.[0])} />
+      </label>
+      <label className="field">
+        <span>…or paste its contents</span>
         <textarea rows={4} value={json} onChange={(e) => setJson(e.target.value)} placeholder='{"installed":{"client_id":"…","client_secret":"…"}}' />
       </label>
       <div className="row-gap" style={{ marginTop: 8 }}>
@@ -259,7 +295,7 @@ function ConnectionForm({
   agents: { id: string; name: string; agents: { id: string; name: string }[] }[];
   existing: Summary[];
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (id: string, kind: ConnectionKind) => void;
 }) {
   const kind = initial.kind as ConnectionKind;
   const isNew = !initial.id;
@@ -334,7 +370,7 @@ function ConnectionForm({
     setSaving(true);
     try {
       await api('/api/connections/', { method: 'POST', body: JSON.stringify({ connection, secrets }) });
-      onSaved();
+      onSaved(effectiveId, kind);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -358,10 +394,10 @@ function ConnectionForm({
         </label>
       </div>
 
-      {kind === 'gmail' && <p className="small muted">After saving, press “Sign in with Google” and pick the account. Add one Gmail connection per inbox.</p>}
+      {kind === 'gmail' && <p className="small muted">Save, and Google sign-in opens: pick the account. Add one Gmail connection per inbox.</p>}
       {kind === 'gdrive' && (
         <p className="small muted">
-          After saving, press “Sign in with Google” and pick the account. Add one Drive connection per Google account. Agents can search and read
+          Save, and Google sign-in opens: pick the account. Add one Drive connection per Google account. Agents can search and read
           everything in it; if you allow writing, they can only create new Docs, never change or delete your existing files.
         </p>
       )}
