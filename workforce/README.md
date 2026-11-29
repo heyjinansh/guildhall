@@ -10,4 +10,6 @@ workforce/
   projects/      one file per project: generalist, spec, team, channels
 ```
 
-Commit this folder in your fork; your workforce is versioned like code.
+Everything you add here is git-ignored, so your personal agents and projects stay
+on this machine and never end up in a commit. Runtime data (vaults, memory,
+approvals, usage) lives in the also-ignored `.guildhall/` folder.

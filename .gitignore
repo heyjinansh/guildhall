@@ -7,3 +7,10 @@ dist
 .DS_Store
 # Per-user agent memory/learnings produced at runtime (keep templates in git)
 .guildhall/
+# Your own workforce (specialists, projects) stays on this machine; only the skeleton is tracked
+workforce/**
+!workforce/README.md
+!workforce/specialists/
+!workforce/projects/
+!workforce/specialists/.gitkeep
+!workforce/projects/.gitkeep
