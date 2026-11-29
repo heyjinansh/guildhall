@@ -1,3 +1,4 @@
+import { Markdown } from './Markdown';
 import { useState } from 'react';
 import type { AgentRuntime, RuntimeEvent } from '../runtime/types';
 import type { ResolvedProject, Workforce } from '../core/workforce';
@@ -41,7 +42,7 @@ export function Inspector({ workforce, project, agentId, runtime, onOpenProject 
         <SubProjects workforce={workforce} project={project} onOpenProject={onOpenProject} />
         {project.def.spec && (
           <Section title="Specification">
-            <pre className="spec">{project.def.spec}</pre>
+            <Markdown text={project.def.spec} />
           </Section>
         )}
         <EventLog events={log.filter((e) => 'projectId' in e && e.projectId === project.def.id)} workforce={workforce} />
@@ -92,6 +93,17 @@ export function Inspector({ workforce, project, agentId, runtime, onOpenProject 
       {agent.kind === 'generalist' && (
         <>
           <SubProjects workforce={workforce} project={project} onOpenProject={onOpenProject} />
+          {project.def.summary && <p>{project.def.summary}</p>}
+          {project.def.spec && (
+            <Section title="Brief">
+              <Markdown text={project.def.spec} />
+            </Section>
+          )}
+          {project.def.generalist.instructions && (
+            <Section title="How they work">
+              <Markdown text={project.def.generalist.instructions} />
+            </Section>
+          )}
           <Section title="Goals">
             <ul>{project.def.generalist.goals.map((g) => <li key={g}>{g}</li>)}</ul>
           </Section>
@@ -101,6 +113,11 @@ export function Inspector({ workforce, project, agentId, runtime, onOpenProject 
         </>
       )}
 
+      {agent.kind === 'specialist' && agent.instructions && (
+        <Section title="How they work">
+          <Markdown text={agent.instructions} />
+        </Section>
+      )}
       {agent.voice && (
         <Section title="Voice">
           <p>{agent.voice}</p>
@@ -183,7 +200,7 @@ function Transcript({ entries }: { entries: TranscriptEntry[] }) {
     <ol className="transcript">
       {entries.slice(-30).map((e, i) => (
         <li key={i} className={`t-${e.role}`}>
-          {e.role === 'system' ? <span className="muted">{e.text}</span> : <div className="t-text">{e.text}{e.streaming && <span className="cursor">▍</span>}</div>}
+          {e.role === 'system' ? <span className="muted">{e.text}</span> : <div className="t-text">{e.role === 'user' ? e.text : <Markdown text={e.text} />}{e.streaming && <span className="cursor">▍</span>}</div>}
         </li>
       ))}
     </ol>

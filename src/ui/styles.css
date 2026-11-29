@@ -260,3 +260,20 @@ button.attention { border-color: var(--accent); color: var(--accent); animation:
 .env-row { align-items: center; margin-top: 4px; }
 .env-row input { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .approval-details { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 6px; font-size: 12px; max-height: 260px; overflow: auto; }
+
+/* Rendered markdown */
+.md { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4 { font-size: 14px; margin: 14px 0 6px; color: var(--text); }
+.md h1 { font-size: 16px; }
+.md p { margin: 6px 0; }
+.md ul, .md ol { margin: 6px 0; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md code { background: var(--panel-2); padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+.md pre { background: var(--panel-2); padding: 8px; border-radius: 6px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.md table { border-collapse: collapse; margin: 6px 0; }
+.md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+.md a { color: var(--accent); }
