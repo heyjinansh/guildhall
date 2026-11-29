@@ -38,6 +38,8 @@ The right side shows the live **map** (who's busy), the team's **Tasks & data** 
 notes kept in Guildhall's database) and the selected person's **Profile**. Approval requests show up
 in the chats as cards with **Allow / Deny** buttons. Your browser's back and forward buttons work.
 
+Each inbox connection (Gmail or Yahoo, below) is then given to exactly one of those agents.
+
 ## 3. Connect accounts: 🔌 Connections
 
 **Gmail** (one connection per inbox)
@@ -58,6 +60,25 @@ in the chats as cards with **Allow / Deny** buttons. Your browser's back and for
 4. With writing on, they can also `create_doc`: a new Google Doc with a title and text. Guildhall only
    asks Google for access to files it creates, so agents can never edit, share or delete your existing
    files. Turning writing on later means signing in again.
+
+**Yahoo Mail** (one connection per inbox; the same works for iCloud, Outlook and any IMAP mailbox)
+1. Yahoo needs an *app password*, not your normal one. Open
+   [Yahoo Account security](https://login.yahoo.com/account/security), signed in as that mailbox.
+2. Turn on **2-step verification** if it isn't on; Yahoo only offers app passwords with it.
+3. Choose **Generate app password** (under *How you sign in*), name it "Guildhall", copy it.
+4. In Guildhall: **＋ Yahoo / IMAP**, provider *Yahoo Mail*, your address, paste the app password,
+   tick the one agent that may use this inbox, keep *Ask me* for sending, Save.
+5. The connection should say *Signed in as … · N unread in Inbox*. **Test** lists its tools:
+   `search`, `read_message`, `create_draft`, `send_email`, the same as Gmail's.
+
+If it says Yahoo refused the sign-in, make a new app password and paste it with **Edit**; Guildhall
+won't try a refused password again (to avoid Yahoo locking the account), so nothing retries until you do.
+For other providers pick *iCloud Mail*, *Outlook / Hotmail* or *Other* (enter the IMAP and SMTP
+servers, e.g. `imap.fastmail.com:993` and `smtp.fastmail.com:465`). Microsoft is phasing out app
+passwords for Outlook.com, so that preset may be refused.
+
+Agents search with simple words: `unread`, `from:sam`, `subject:invoice`, `since:7` (days),
+`before:2026-11-01`, `in:sent`; anything else is searched for in the whole message.
 
 **Telegram: how results and approvals reach your phone**
 1. In Telegram, message **@BotFather**, send `/newbot`, copy the token.

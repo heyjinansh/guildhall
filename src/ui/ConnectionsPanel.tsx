@@ -1,9 +1,9 @@
 /**
- * Connections: your outside accounts (Gmail inboxes, Google Drives, Telegram bots, your own
+ * Connections: your outside accounts (Gmail and Yahoo / IMAP inboxes, Google Drives, Telegram bots, your own
  * MCP plugins) and exactly which agents may use each one.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Connection, ConnectionKind, KIND_LABELS, WritePolicy } from '../core/connections';
+import { Connection, ConnectionKind, IMAP_PRESETS, IMAP_PROVIDERS, ImapProvider, KIND_LABELS, MailServer, WritePolicy } from '../core/connections';
 import { slug } from '../core/starter';
 import type { Workforce } from '../core/workforce';
 
@@ -14,6 +14,7 @@ interface Summary {
   access: string[];
   permissions: { write: WritePolicy };
   account?: string;
+  email?: string;
   inbox?: string;
   allowFrom?: number[];
   status: { ok: boolean; message: string; needsSignIn?: boolean };
@@ -125,7 +126,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                     <div className="conn-head">
                       <span className="conn-emoji">{KIND_LABELS[c.kind].emoji}</span>
                       <div className="conn-title">
-                        <strong>{c.name}</strong> <span className="muted small">· {KIND_LABELS[c.kind].label}{c.account ? ` · ${c.account}` : ''}</span>
+                        <strong>{c.name}</strong> <span className="muted small">· {KIND_LABELS[c.kind].label}{c.account || c.email ? ` · ${c.account ?? c.email}` : ''}</span>
                         <div className={`small ${c.status.ok ? 'ok' : 'warn'}`}>{c.status.message}</div>
                       </div>
                       <div className="row-gap">
@@ -160,6 +161,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
               <div className="row-gap" style={{ marginTop: 12 }}>
                 <button className="primary-sm" onClick={() => setEditing({ kind: 'gmail' })}>＋ Gmail</button>
                 <button onClick={() => setEditing({ kind: 'gdrive' })}>＋ Google Drive</button>
+                <button onClick={() => setEditing({ kind: 'imap' })}>＋ Yahoo / IMAP</button>
                 <button onClick={() => setEditing({ kind: 'telegram' })}>＋ Telegram bot</button>
                 <button onClick={() => setEditing({ kind: 'mcp' })}>＋ Plugin (MCP server)</button>
                 <span className="spacer" />
@@ -226,6 +228,19 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
   );
 }
 
+const PROVIDER_LABELS: Record<ImapProvider, string> = {
+  yahoo: IMAP_PRESETS.yahoo.label,
+  icloud: IMAP_PRESETS.icloud.label,
+  outlook: IMAP_PRESETS.outlook.label,
+  custom: 'Other (Fastmail, your own domain…)',
+};
+
+const serverText = (s?: MailServer) => (s ? `${s.host}:${s.port}` : '');
+function parseServer(text: string, label: string): MailServer | string {
+  const m = text.trim().match(/^([a-z0-9.-]+):(\d{1,5})$/i);
+  return m ? { host: m[1], port: Number(m[2]) } : `${label} server should look like imap.example.com:993`;
+}
+
 interface EnvRow {
   key: string;
   value: string;
@@ -260,6 +275,11 @@ function ConnectionForm({
   const [env, setEnv] = useState<EnvRow[]>(
     Object.entries((initial.env as Record<string, string>) ?? {}).map(([key, v]) => ({ key, value: v.startsWith('secret:') ? '' : v, secret: v.startsWith('secret:') })),
   );
+  const [provider, setProvider] = useState<ImapProvider>((initial.provider as ImapProvider) ?? 'yahoo');
+  const [email, setEmail] = useState((initial.email as string) ?? '');
+  const [appPassword, setAppPassword] = useState('');
+  const [imapServer, setImapServer] = useState(serverText(initial.imap as MailServer | undefined));
+  const [smtpServer, setSmtpServer] = useState(serverText(initial.smtp as MailServer | undefined));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -276,6 +296,22 @@ function ConnectionForm({
       connection = { ...base, inbox: inbox || undefined, notifyApprovals };
       if (botToken.trim()) secrets['bot-token'] = botToken.trim();
       else if (isNew) return setError('Paste the bot token from @BotFather.');
+    }
+    if (kind === 'imap') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter the mailbox’s email address.');
+      const servers: Record<string, MailServer> = {};
+      if (provider === 'custom') {
+        const imap = parseServer(imapServer, 'IMAP');
+        const smtp = parseServer(smtpServer, 'SMTP');
+        if (typeof imap === 'string') return setError(imap);
+        if (typeof smtp === 'string') return setError(smtp);
+        Object.assign(servers, { imap, smtp });
+      }
+      connection = { ...base, provider, email: email.trim(), ...servers };
+      // App passwords are often shown in groups ("abcd efgh …"); the spaces aren't part of them.
+      const pw = appPassword.replace(/\s+/g, '');
+      if (pw) secrets['app-password'] = pw;
+      else if (!initial.secrets?.['app-password']) return setError('Paste an app password for this mailbox.');
     }
     if (kind === 'mcp') {
       if (!command.trim()) return setError('Command is required, e.g. npx or node.');
@@ -313,7 +349,7 @@ function ConnectionForm({
       <div className="row">
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'imap' ? 'Yahoo Mail' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
         </label>
         <label className="field">
           <span>Id {isNew ? '' : '(fixed)'}</span>
@@ -327,6 +363,66 @@ function ConnectionForm({
           After saving, press “Sign in with Google” and pick the account. Add one Drive connection per Google account. Agents can search and read
           everything in it; if you allow writing, they can only create new Docs, never change or delete your existing files.
         </p>
+      )}
+
+      {kind === 'imap' && (
+        <>
+          <div className="row">
+            <label className="field">
+              <span>Provider</span>
+              <select value={provider} onChange={(e) => setProvider(e.target.value as ImapProvider)}>
+                {IMAP_PROVIDERS.map((p) => (
+                  <option key={p} value={p}>{PROVIDER_LABELS[p]}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Email address</span>
+              <input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yahoo.com" />
+            </label>
+          </div>
+          {provider === 'yahoo' && (
+            <ol className="small muted">
+              <li>
+                Open <a href={IMAP_PRESETS.yahoo.appPasswordUrl} target="_blank" rel="noreferrer">Yahoo Account security</a> (sign in as this mailbox).
+              </li>
+              <li>Turn on <strong>2-step verification</strong> if it isn’t already; Yahoo only offers app passwords with it on.</li>
+              <li>
+                Choose <strong>Generate app password</strong> (under <em>How you sign in</em>), name it “Guildhall”, and paste the password here. Your normal Yahoo password won’t work.
+              </li>
+            </ol>
+          )}
+          {provider === 'icloud' && (
+            <p className="small muted">
+              At <a href={IMAP_PRESETS.icloud.appPasswordUrl} target="_blank" rel="noreferrer">Apple Account</a> → Sign-In and Security → App-Specific Passwords, make one for Guildhall and paste it here.
+            </p>
+          )}
+          {provider === 'outlook' && (
+            <p className="small muted">
+              At <a href={IMAP_PRESETS.outlook.appPasswordUrl} target="_blank" rel="noreferrer">Microsoft account security</a>, turn on two-step verification and create an app password.
+              Microsoft is phasing out app passwords for Outlook.com, so this may be refused.
+            </p>
+          )}
+          {provider === 'custom' && (
+            <>
+              <p className="small muted">Your provider’s help pages list these (often “IMAP settings”). Use an app password if it offers one.</p>
+              <div className="row">
+                <label className="field">
+                  <span>IMAP server (reading)</span>
+                  <input value={imapServer} onChange={(e) => setImapServer(e.target.value)} placeholder="imap.fastmail.com:993" />
+                </label>
+                <label className="field">
+                  <span>SMTP server (sending)</span>
+                  <input value={smtpServer} onChange={(e) => setSmtpServer(e.target.value)} placeholder="smtp.fastmail.com:465" />
+                </label>
+              </div>
+            </>
+          )}
+          <label className="field">
+            <span>App password {initial.secrets?.['app-password'] ? '(saved; leave empty to keep)' : ''}</span>
+            <input type="password" autoComplete="new-password" value={appPassword} onChange={(e) => setAppPassword(e.target.value)} placeholder="abcd efgh ijkl mnop" />
+          </label>
+        </>
       )}
 
       {kind === 'telegram' && (
