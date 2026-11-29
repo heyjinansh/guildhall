@@ -3,6 +3,7 @@ import type { AgentRuntime, RuntimeEvent } from '../runtime/types';
 import type { ResolvedProject, Workforce } from '../core/workforce';
 import { agentKey, learningKey, TranscriptEntry, useLive } from '../state/store';
 import { PROVIDERS } from '../core/providers';
+import { PersonaBadge } from './PersonaBadge';
 import { CHANNEL_COLORS } from './colors';
 
 interface Props {
@@ -10,9 +11,10 @@ interface Props {
   project: ResolvedProject | null;
   agentId: string | null;
   runtime: AgentRuntime;
+  onOpenProject?: (id: string) => void;
 }
 
-export function Inspector({ workforce, project, agentId, runtime }: Props) {
+export function Inspector({ workforce, project, agentId, runtime, onOpenProject }: Props) {
   const log = useLive((s) => s.log);
   const learnings = useLive((s) => s.learnings);
   const live = useLive((s) => s.agents);
@@ -34,8 +36,9 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
   if (!agent) {
     return (
       <aside className="inspector">
-        <h2>{project.def.name}</h2>
+        <h2>{project.def.name} <PersonaBadge project={project} /></h2>
         <p className="muted">{project.def.summary}</p>
+        <SubProjects workforce={workforce} project={project} onOpenProject={onOpenProject} />
         {project.def.spec && (
           <Section title="Specification">
             <pre className="spec">{project.def.spec}</pre>
@@ -88,6 +91,7 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
 
       {agent.kind === 'generalist' && (
         <>
+          <SubProjects workforce={workforce} project={project} onOpenProject={onOpenProject} />
           <Section title="Goals">
             <ul>{project.def.generalist.goals.map((g) => <li key={g}>{g}</li>)}</ul>
           </Section>
@@ -148,6 +152,31 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
   );
 }
 
+function SubProjects({ workforce, project, onOpenProject }: { workforce: Workforce; project: ResolvedProject; onOpenProject?: (id: string) => void }) {
+  const parent = workforce.projects.find((p) => p.def.id === project.tree.parentId);
+  const kids = project.tree.childIds.map((id) => workforce.projects.find((p) => p.def.id === id)!).filter(Boolean);
+  if (!parent && !kids.length) return null;
+  return (
+    <Section title="Project tree">
+      {parent && (
+        <p className="small">
+          Part of <button className="linklike" onClick={() => onOpenProject?.(parent.def.id)}>{parent.def.name}</button>; can read its vault.
+        </p>
+      )}
+      {kids.length > 0 && (
+        <ul className="subprojects">
+          {kids.map((k) => (
+            <li key={k.def.id}>
+              <button className="linklike" onClick={() => onOpenProject?.(k.def.id)}>{k.def.name}</button>
+              <span className="muted small"> · run by {k.def.generalist.name} · {k.agents.length} agents</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 function Transcript({ entries }: { entries: TranscriptEntry[] }) {
   if (!entries.length) return null;
   return (
@@ -198,6 +227,10 @@ function describe(e: RuntimeEvent) {
       return `${e.agentId}: ${PROVIDERS[e.provider].name} ${e.change === 'using' ? 'in use' : e.change === 'limited' ? 'out of usage' : 'unavailable'}`;
     case 'output':
       return `${e.agentId} is writing…`;
+    case 'approval':
+      return `🔔 ${e.status === 'pending' ? 'Needs your approval' : e.status}: ${e.summary}`;
+    case 'workforce-changed':
+      return 'Workforce updated';
     case 'result':
       return `${e.agentId} ${e.ok ? 'finished' : 'could not finish'}${e.provider ? ` (${PROVIDERS[e.provider].name})` : ''}`;
   }

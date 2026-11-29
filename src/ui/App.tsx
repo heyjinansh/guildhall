@@ -7,7 +7,9 @@ import type { AgentRuntime } from '../runtime/types';
 import { dispatch, resetLive } from '../state/store';
 import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
+import { ApprovalsInbox, useApprovals } from './ApprovalsInbox';
 import { Inspector } from './Inspector';
+import { PersonaBadge } from './PersonaBadge';
 import { Onboarding } from './Onboarding';
 import { ProvidersEditor } from './ProvidersEditor';
 import { DEMO_TOUR, TourCard } from './Tour';
@@ -53,6 +55,8 @@ export function App() {
   const [agentId, setAgentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [showProviders, setShowProviders] = useState(false);
+  const [showApprovals, setShowApprovals] = useState(false);
+  const approvals = useApprovals();
   // Auto-start the tour the first time someone lands in the demo.
   const [tour, setTour] = useState<number | null>(() => (mode === 'demo' && !tourSeen() ? 0 : null));
 
@@ -101,6 +105,16 @@ export function App() {
 
   const project = workforce.projects.find((p) => p.def.id === projectId) ?? null;
   const needsSetup = mode === 'mine' && isEmpty(workforce);
+  /** The project and its ancestors, top-level first (for the breadcrumb). */
+  const ancestry = (id: string) => {
+    const out: typeof workforce.projects = [];
+    let cur = workforce.projects.find((p) => p.def.id === id);
+    while (cur && !out.includes(cur)) {
+      out.unshift(cur);
+      cur = workforce.projects.find((p) => p.def.id === cur!.tree.parentId);
+    }
+    return out;
+  };
 
   return (
     <div className={`app mode-${mode}`}>
@@ -118,14 +132,25 @@ export function App() {
           <button className={project ? 'link' : 'current'} onClick={() => { setProjectId(null); setAgentId(null); }}>
             World
           </button>
-          {project && (
-            <>
-              <span>›</span>
-              <span className="current">{project.def.name}</span>
-            </>
-          )}
+          {project &&
+            ancestry(project.def.id).map((p, i, all) => (
+              <span key={p.def.id} className="crumb">
+                <span>›</span>
+                {i === all.length - 1 ? (
+                  <span className="current">{p.def.name}</span>
+                ) : (
+                  <button className="link" onClick={() => { setProjectId(p.def.id); setAgentId('generalist'); }}>{p.def.name}</button>
+                )}
+              </span>
+            ))}
+          {project && <PersonaBadge project={project} />}
         </nav>
         <div className="spacer" />
+        {mode === 'mine' && (
+          <button className={approvals.pending.length ? 'attention' : ''} onClick={() => setShowApprovals(true)}>
+            🔔 Approvals{approvals.pending.length ? ` (${approvals.pending.length})` : ''}
+          </button>
+        )}
         {mode === 'mine' && <button onClick={() => setShowProviders(true)}>⚡ AI tools</button>}
         {mode === 'mine' && <button onClick={() => setCreating(true)}>＋ Create</button>}
         <span className="muted">Runtime: {runtime.name}</span>
@@ -166,7 +191,13 @@ export function App() {
           )}
         </div>
         <div className={`region ${spot === 'inspector' ? 'tour-spot' : ''}`}>
-          <Inspector workforce={workforce} project={project} agentId={agentId} runtime={runtime} />
+          <Inspector
+            workforce={workforce}
+            project={project}
+            agentId={agentId}
+            runtime={runtime}
+            onOpenProject={(id) => { setProjectId(id); setAgentId('generalist'); }}
+          />
         </div>
       </main>
       )}
@@ -183,6 +214,7 @@ export function App() {
           }}
         />
       )}
+      {showApprovals && <ApprovalsInbox requests={approvals.requests} reload={approvals.reload} onClose={() => setShowApprovals(false)} />}
       {showProviders && (
         <div className="modal-backdrop" onClick={() => setShowProviders(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="AI tools">

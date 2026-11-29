@@ -84,6 +84,9 @@ export function dispatch(e: RuntimeEvent) {
       };
       break;
     }
+    case 'approval':
+      state = { ...state, log };
+      break;
     case 'task':
       state = { ...state, log, transcripts: appendEntry(e.projectId, e.agentId, { at: e.at, role: 'user', text: e.prompt }) };
       break;
