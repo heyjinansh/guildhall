@@ -7,6 +7,7 @@ import { dispatch, resetLive } from '../state/store';
 import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
 import { Inspector } from './Inspector';
+import { Onboarding } from './Onboarding';
 import { ProvidersEditor } from './ProvidersEditor';
 import { DEMO_TOUR, TourCard } from './Tour';
 import { ProjectView } from './ProjectView';
@@ -84,6 +85,7 @@ export function App() {
   }, [running, runtime, workforce]);
 
   const project = workforce.projects.find((p) => p.def.id === projectId) ?? null;
+  const needsSetup = mode === 'mine' && isEmpty(workforce);
 
   return (
     <div className={`app mode-${mode}`}>
@@ -134,6 +136,9 @@ export function App() {
         </div>
       )}
 
+      {needsSetup ? (
+        <Onboarding library={workforces.demo.specialists} onOpenDemo={() => setMode('demo')} />
+      ) : (
       <main className="layout">
         <div className={`region ${spot === 'guild' ? 'tour-spot' : ''}`}>
           <GuildPanel workforce={workforce} />
@@ -149,6 +154,7 @@ export function App() {
           <Inspector workforce={workforce} project={project} agentId={agentId} runtime={runtime} />
         </div>
       </main>
+      )}
       {tour !== null && mode === 'demo' && (
         <TourCard
           steps={DEMO_TOUR}
