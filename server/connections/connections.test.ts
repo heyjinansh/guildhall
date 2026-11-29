@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { hasAccess } from '../../src/core/connections';
+import { ConnectionSchema, hasAccess, imapServers } from '../../src/core/connections';
 import { Approvals, ApprovalRequest, Decision } from '../conductor/approvals';
 import { allowedHost, sameOrigin } from '../guard';
 import { buildRaw, bodyText } from './gmail';
 import { ConnectionHub } from './hub';
+import { messageId, parseMessageId, parseQuery } from './imap';
+import { safeHeaders } from './mail';
 import { MemoryStore } from './secrets';
 import { chunks } from './telegram';
 
@@ -40,7 +42,7 @@ async function setup(write: 'ask' | 'allow' | 'off' = 'ask') {
     },
     {},
   );
-  return { hub, approvals, root };
+  return { hub, approvals, root, secrets };
 }
 
 const mailer = { projectId: 'home', agentId: 'mailer' };
@@ -101,6 +103,72 @@ describe('gmail messages', () => {
   it('reads plain text, falling back to HTML without tags', () => {
     const b64 = (s: string) => Buffer.from(s).toString('base64url');
     expect(bodyText({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: b64('<p>Hi <b>there</b></p>') } }] })).toBe('Hi there');
+  });
+});
+
+describe('imap mail', () => {
+  const now = new Date(2026, 10, 29, 15, 30);
+  const day = (y: number, m: number, d: number) => new Date(y, m - 1, d);
+
+  it('translates simple queries into IMAP SEARCH', () => {
+    expect(parseQuery('', now)).toEqual({ folder: 'INBOX', search: { all: true } });
+    expect(parseQuery('unread', now).search).toEqual({ seen: false });
+    expect(parseQuery('is:read is:starred', now).search).toEqual({ seen: true, flagged: true });
+    expect(parseQuery('from:sam@example.com subject:"lunch plans"', now).search).toEqual({ from: 'sam@example.com', subject: 'lunch plans' });
+    expect(parseQuery('unread since 7 days', now).search).toEqual({ seen: false, since: day(2026, 11, 22) });
+    expect(parseQuery('newer_than:2w', now).search).toEqual({ since: day(2026, 11, 15) });
+    expect(parseQuery('since:2026-11-01 before:2026-11-20', now).search).toEqual({ since: day(2026, 11, 1), before: day(2026, 11, 20) });
+    expect(parseQuery('invoice overdue', now).search).toEqual({ text: 'invoice overdue' });
+    expect(parseQuery('in:sent to:sam', now)).toEqual({ folder: 'sent', search: { to: 'sam' } });
+    expect(parseQuery('in:Inbox', now).folder).toBe('INBOX');
+  });
+
+  it('keeps unknown operators as text instead of dropping them', () => {
+    expect(parseQuery('has:attachment', now).search).toEqual({ text: 'has:attachment' });
+    expect(parseQuery('since:soon', now).search).toEqual({ text: 'since:soon' });
+  });
+
+  it('round-trips message ids, with the folder when it is not the inbox', () => {
+    expect(messageId('INBOX', 42)).toBe('42');
+    expect(parseMessageId('42')).toEqual({ folder: 'INBOX', uid: 42 });
+    expect(parseMessageId(messageId('Bulk Mail:Old', 7))).toEqual({ folder: 'Bulk Mail:Old', uid: 7 });
+    expect(() => parseMessageId('abc')).toThrow(/not a message id/);
+  });
+
+  it('strips line breaks from every header and rejects non-addresses', () => {
+    const h = safeHeaders({ to: 'sam@example.com', subject: 'Hi\r\nBcc: evil@example.com', body: 'b', inReplyTo: '<a@x>\r\nBcc: evil@example.com' });
+    expect(h.subject).toBe('Hi Bcc: evil@example.com');
+    expect(h.inReplyTo).not.toMatch(/[\r\n]/);
+    expect(h.references).toBe(h.inReplyTo);
+    expect(() => safeHeaders({ to: 'sam@example.com', cc: 'evil\r\nBcc: x@y.z', subject: 's', body: 'b' })).toThrow(/not an email/);
+    expect(() => safeHeaders({ to: '', subject: 's', body: 'b' })).toThrow(/to is required/);
+  });
+
+  it('keeps the app password in the secret store, never in the YAML, and removes it with the connection', async () => {
+    const { hub, root, secrets } = await setup();
+    // A local port nothing listens on, so the status check fails fast without touching the network.
+    const local = { host: '127.0.0.1', port: 1 };
+    await hub.save(
+      { id: 'yahoo', name: 'Yahoo', kind: 'imap', provider: 'custom', email: 'me@example.com', imap: local, smtp: local, access: ['home/mailer'] },
+      { 'app-password': 'abcd efgh ijkl mnop' },
+    );
+    const yaml = await fs.readFile(path.join(root, 'workforce/connections/yahoo.yaml'), 'utf8');
+    expect(yaml).not.toMatch(/abcd/);
+    expect(await secrets.get('yahoo.app-password')).toBe('abcd efgh ijkl mnop');
+    const s = (await hub.summaries()).connections.find((c) => c.id === 'yahoo')!;
+    expect(s.secrets).toEqual({ 'app-password': true });
+    expect(JSON.stringify(s)).not.toMatch(/abcd/);
+    expect(s.status.ok).toBe(false);
+    expect(hub.instructionsFor(mailer)).toMatch(/Yahoo \(me@example.com\).*yahoo__/);
+    await hub.remove('yahoo');
+    expect(await secrets.get('yahoo.app-password')).toBeUndefined();
+  }, 30_000);
+
+  it('fills server settings from the provider preset, and needs them for custom', () => {
+    const yahoo = ConnectionSchema.parse({ id: 'yahoo', name: 'Yahoo', kind: 'imap', email: 'me@yahoo.com' });
+    expect(yahoo.permissions.write).toBe('ask');
+    expect(yahoo.kind === 'imap' && imapServers(yahoo)).toEqual({ imap: { host: 'imap.mail.yahoo.com', port: 993 }, smtp: { host: 'smtp.mail.yahoo.com', port: 465 } });
+    expect(imapServers({ provider: 'custom' })).toMatch(/needs its IMAP and SMTP server/);
   });
 });
 
