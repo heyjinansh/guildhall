@@ -9,6 +9,7 @@ import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
 import { ApprovalsInbox, useApprovals } from './ApprovalsInbox';
 import { ConnectionsPanel } from './ConnectionsPanel';
+import { SchedulesPanel } from './SchedulesPanel';
 import { Inspector } from './Inspector';
 import { PersonaBadge } from './PersonaBadge';
 import { Onboarding } from './Onboarding';
@@ -58,6 +59,7 @@ export function App() {
   const [showProviders, setShowProviders] = useState(false);
   const [showApprovals, setShowApprovals] = useState(false);
   const [showConnections, setShowConnections] = useState(false);
+  const [showSchedules, setShowSchedules] = useState(false);
   const approvals = useApprovals();
   // Auto-start the tour the first time someone lands in the demo.
   const [tour, setTour] = useState<number | null>(() => (mode === 'demo' && !tourSeen() ? 0 : null));
@@ -153,6 +155,7 @@ export function App() {
             🔔 Approvals{approvals.pending.length ? ` (${approvals.pending.length})` : ''}
           </button>
         )}
+        {mode === 'mine' && <button onClick={() => setShowSchedules(true)}>⏰ Schedules</button>}
         {mode === 'mine' && <button onClick={() => setShowConnections(true)}>🔌 Connections</button>}
         {mode === 'mine' && <button onClick={() => setShowProviders(true)}>⚡ AI tools</button>}
         {mode === 'mine' && <button onClick={() => setCreating(true)}>＋ Create</button>}
@@ -217,6 +220,7 @@ export function App() {
           }}
         />
       )}
+      {showSchedules && <SchedulesPanel workforce={mine} onClose={() => setShowSchedules(false)} />}
       {showConnections && <ConnectionsPanel workforce={mine} onClose={() => setShowConnections(false)} />}
       {showApprovals && <ApprovalsInbox requests={approvals.requests} reload={approvals.reload} onClose={() => setShowApprovals(false)} />}
       {showProviders && (
