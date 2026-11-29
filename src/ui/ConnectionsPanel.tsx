@@ -37,6 +37,19 @@ const WRITE_LABELS: Record<WritePolicy, string> = {
   allow: 'Allowed to send and change things',
 };
 
+function macScope(c: Summary) {
+  const mail = (c.mail as { accounts?: string[] })?.accounts ?? [];
+  const cals = (c.calendars as string[]) ?? [];
+  const ct = (c.contacts as { groups?: string[]; all?: boolean }) ?? {};
+  return [
+    mail.length ? `Mail: ${mail.join(', ')}` : '',
+    cals.length ? `Calendars: ${cals.join(', ')}` : '',
+    ct.all ? 'All contacts' : ct.groups?.length ? `Contacts: ${ct.groups.join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
   const j = await res.json().catch(() => ({}));
@@ -152,6 +165,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                       </span>
                       <span>· {WRITE_LABELS[c.permissions.write]}</span>
                       {c.kind === 'telegram' && <span>· Inbox: {c.inbox ? <code>{c.inbox}</code> : 'none'}</span>}
+                      {c.kind === 'mac' && <span>· {macScope(c)}</span>}
                     </div>
                     {tests[c.id] && <div className="result small">{tests[c.id]}</div>}
                   </li>
@@ -162,6 +176,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                 <button onClick={() => setEditing({ kind: 'gmail' })} title="Gmail through Google sign-in (needs the one-time Google setup)">＋ Gmail (Google sign-in)</button>
                 <button onClick={() => setEditing({ kind: 'gdrive' })}>＋ Google Drive</button>
                 <button className="primary-sm" onClick={() => setEditing({ kind: 'imap' })} title="Gmail, Yahoo, iCloud, Outlook… with an app password: no developer setup">＋ Email (app password)</button>
+                <button onClick={() => setEditing({ kind: 'mac' })} title="The accounts already in this Mac's Mail, Calendar and Contacts apps: no passwords to enter">＋ Mac Mail &amp; Calendar view</button>
                 <button onClick={() => setEditing({ kind: 'telegram' })}>＋ Telegram bot</button>
                 <button onClick={() => setEditing({ kind: 'mcp' })}>＋ Plugin (MCP server)</button>
                 <span className="spacer" />
@@ -242,6 +257,47 @@ function parseServer(text: string, label: string): MailServer | string {
   return m ? { host: m[1], port: Number(m[2]) } : `${label} server should look like imap.example.com:993`;
 }
 
+interface Discovery {
+  mail: { accounts: { name: string; emails: string[]; enabled: boolean }[]; error?: string };
+  calendars: { calendars: { name: string; writable: boolean }[]; error?: string };
+  contacts: { groups: string[]; error?: string };
+}
+
+/** Tick boxes for what this Mac has, plus anything already in the view that the Mac no longer reports. */
+function Checklist({
+  title,
+  items,
+  chosen,
+  onChange,
+  error,
+  loading,
+  empty,
+}: {
+  title: string;
+  items: { name: string; note?: string }[];
+  chosen: string[];
+  onChange: (v: string[]) => void;
+  error?: string;
+  loading: boolean;
+  empty: string;
+}) {
+  const all = [...items, ...chosen.filter((c) => !items.some((i) => i.name === c)).map((name) => ({ name, note: loading ? '' : 'not found on this Mac' }))];
+  const flip = (n: string) => onChange(chosen.includes(n) ? chosen.filter((x) => x !== n) : [...chosen, n]);
+  return (
+    <div className="field">
+      <span>{title}</span>
+      {loading && <small>Asking this Mac…</small>}
+      {error && <div className="result err small">{error}</div>}
+      {!loading && !error && !all.length && <small>{empty}</small>}
+      {all.map((i) => (
+        <label key={i.name} className="check">
+          <input type="checkbox" checked={chosen.includes(i.name)} onChange={() => flip(i.name)} /> {i.name} {i.note && <span className="muted small">{i.note}</span>}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 interface EnvRow {
   key: string;
   value: string;
@@ -283,6 +339,22 @@ function ConnectionForm({
   const [smtpServer, setSmtpServer] = useState(serverText(initial.smtp as MailServer | undefined));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mailAccounts, setMailAccounts] = useState<string[]>((initial.mail as { accounts?: string[] })?.accounts ?? []);
+  const [calendars, setCalendars] = useState<string[]>((initial.calendars as string[]) ?? []);
+  const [groups, setGroups] = useState<string[]>((initial.contacts as { groups?: string[] })?.groups ?? []);
+  const [allContacts, setAllContacts] = useState<boolean>((initial.contacts as { all?: boolean })?.all ?? false);
+  const [found, setFound] = useState<Discovery | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const discover = () => {
+    setDiscovering(true);
+    api<Discovery>('/api/connections/mac/discover')
+      .then(setFound)
+      .catch((e) => setError(e.message))
+      .finally(() => setDiscovering(false));
+  };
+  useEffect(() => {
+    if (kind === 'mac') discover();
+  }, [kind]);
 
   const effectiveId = isNew ? id || slug(name) : initial.id!;
   const toggle = (key: string) => setAccess((a) => (a.includes(key) ? a.filter((x) => x !== key) : [...a, key]));
@@ -313,6 +385,10 @@ function ConnectionForm({
       const pw = appPassword.replace(/\s+/g, '');
       if (pw) secrets['app-password'] = pw;
       else if (!initial.secrets?.['app-password']) return setError('Paste an app password for this mailbox.');
+    }
+    if (kind === 'mac') {
+      if (!mailAccounts.length && !calendars.length && !groups.length && !allContacts) return setError('Tick at least one mail account, calendar or contact group.');
+      connection = { ...base, mail: { accounts: mailAccounts }, calendars, contacts: { groups: allContacts ? [] : groups, all: allContacts } };
     }
     if (kind === 'mcp') {
       if (!command.trim()) return setError('Command is required, e.g. npx or node.');
@@ -350,7 +426,7 @@ function ConnectionForm({
       <div className="row">
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'imap' ? 'Personal Gmail' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'imap' ? 'Personal Gmail' : kind === 'telegram' ? 'My phone' : kind === 'mac' ? 'Work view' : 'Drive plugin'} />
         </label>
         <label className="field">
           <span>Id {isNew ? '' : '(fixed)'}</span>
@@ -463,6 +539,51 @@ function ConnectionForm({
           <label className="check">
             <input type="checkbox" checked={notifyApprovals} onChange={(e) => setNotify(e.target.checked)} /> Send me approval requests here, with buttons
           </label>
+        </>
+      )}
+
+      {kind === 'mac' && (
+        <>
+          <p className="small muted">
+            Uses the accounts already in this Mac’s Mail, Calendar and Contacts apps (add Gmail, Yahoo, iCloud… in System Settings → Internet Accounts).
+            Tick only what this view’s agents should see; make another view for other agents. The first time, macOS asks whether Guildhall may control
+            each app: click OK. If you clicked Don’t Allow, switch it on in System Settings → Privacy &amp; Security → Automation.
+          </p>
+          <Checklist
+            title="Mail accounts"
+            loading={discovering}
+            error={found?.mail.error}
+            items={(found?.mail.accounts ?? []).map((a) => ({ name: a.name, note: [a.emails.join(', '), a.enabled ? '' : '(turned off in Mail)'].filter(Boolean).join(' ') }))}
+            chosen={mailAccounts}
+            onChange={setMailAccounts}
+            empty="Mail has no accounts."
+          />
+          <Checklist
+            title="Calendars"
+            loading={discovering}
+            error={found?.calendars.error}
+            items={(found?.calendars.calendars ?? []).map((c) => ({ name: c.name, note: c.writable ? '' : 'read-only' }))}
+            chosen={calendars}
+            onChange={setCalendars}
+            empty="Calendar has no calendars."
+          />
+          <label className="check">
+            <input type="checkbox" checked={allContacts} onChange={(e) => setAllContacts(e.target.checked)} /> All contacts
+          </label>
+          {!allContacts && (
+            <Checklist
+              title="Contact groups"
+              loading={discovering}
+              error={found?.contacts.error}
+              items={(found?.contacts.groups ?? []).map((name) => ({ name }))}
+              chosen={groups}
+              onChange={setGroups}
+              empty="Contacts has no groups (or tick All contacts)."
+            />
+          )}
+          <div>
+            <button disabled={discovering} onClick={discover}>{discovering ? 'Asking…' : 'Look again'}</button>
+          </div>
         </>
       )}
 
