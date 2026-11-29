@@ -42,6 +42,19 @@ Each inbox connection (Gmail or Yahoo, below) is then given to exactly one of th
 
 ## 3. Connect accounts: 🔌 Connections
 
+**Easiest for email: an app password (Gmail, Yahoo, iCloud, Outlook).** No developer setup, like
+signing in to the Mail app. Your provider gives you a one-off password just for Guildhall:
+1. Turn on 2-step verification for the account if it isn't already.
+2. Make an app password: Gmail at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords),
+   Yahoo under *Account security → Generate app password*, iCloud under *Sign-In and Security →
+   App-Specific Passwords*.
+3. **＋ Email (app password)**, pick the provider, type the address, paste the password, tick the agent
+   that may use this inbox, Save. Revoke the app password at your provider any time to cut access off.
+
+Or just tell the Chief of Staff "connect my Gmail for my EA" and it opens this form for you.
+The Google sign-in route below gives finer control (read-only tokens) but needs a one-time Google setup.
+
+
 **Gmail** (one connection per inbox)
 1. Once only: open **Google sign-in** in the Connections panel and follow the four steps (Google Cloud
    project, enable the Gmail API (and the Drive API if you'll connect Drive), consent screen, Desktop

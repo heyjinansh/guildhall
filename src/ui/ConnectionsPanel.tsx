@@ -159,9 +159,9 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
               </ul>
               {data && !data.connections.length && <p>No connections yet. Add your first inbox or bot below.</p>}
               <div className="row-gap" style={{ marginTop: 12 }}>
-                <button className="primary-sm" onClick={() => setEditing({ kind: 'gmail' })}>＋ Gmail</button>
+                <button onClick={() => setEditing({ kind: 'gmail' })} title="Gmail through Google sign-in (needs the one-time Google setup)">＋ Gmail (Google sign-in)</button>
                 <button onClick={() => setEditing({ kind: 'gdrive' })}>＋ Google Drive</button>
-                <button onClick={() => setEditing({ kind: 'imap' })}>＋ Yahoo / IMAP</button>
+                <button className="primary-sm" onClick={() => setEditing({ kind: 'imap' })} title="Gmail, Yahoo, iCloud, Outlook… with an app password: no developer setup">＋ Email (app password)</button>
                 <button onClick={() => setEditing({ kind: 'telegram' })}>＋ Telegram bot</button>
                 <button onClick={() => setEditing({ kind: 'mcp' })}>＋ Plugin (MCP server)</button>
                 <span className="spacer" />
@@ -229,6 +229,7 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
 }
 
 const PROVIDER_LABELS: Record<ImapProvider, string> = {
+  gmail: IMAP_PRESETS.gmail.label,
   yahoo: IMAP_PRESETS.yahoo.label,
   icloud: IMAP_PRESETS.icloud.label,
   outlook: IMAP_PRESETS.outlook.label,
@@ -275,7 +276,7 @@ function ConnectionForm({
   const [env, setEnv] = useState<EnvRow[]>(
     Object.entries((initial.env as Record<string, string>) ?? {}).map(([key, v]) => ({ key, value: v.startsWith('secret:') ? '' : v, secret: v.startsWith('secret:') })),
   );
-  const [provider, setProvider] = useState<ImapProvider>((initial.provider as ImapProvider) ?? 'yahoo');
+  const [provider, setProvider] = useState<ImapProvider>((initial.provider as ImapProvider) ?? 'gmail');
   const [email, setEmail] = useState((initial.email as string) ?? '');
   const [appPassword, setAppPassword] = useState('');
   const [imapServer, setImapServer] = useState(serverText(initial.imap as MailServer | undefined));
@@ -349,7 +350,7 @@ function ConnectionForm({
       <div className="row">
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'imap' ? 'Yahoo Mail' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'imap' ? 'Personal Gmail' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
         </label>
         <label className="field">
           <span>Id {isNew ? '' : '(fixed)'}</span>
@@ -378,9 +379,20 @@ function ConnectionForm({
             </label>
             <label className="field">
               <span>Email address</span>
-              <input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yahoo.com" />
+              <input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={provider === 'gmail' ? 'you@gmail.com' : 'you@yahoo.com'} />
             </label>
           </div>
+          {provider === 'gmail' && (
+            <ol className="small muted">
+              <li>
+                Make sure <strong>2-Step Verification</strong> is on for this Google account (<a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">check here</a>); Google only offers app passwords with it on.
+              </li>
+              <li>
+                Open <a href={IMAP_PRESETS.gmail.appPasswordUrl} target="_blank" rel="noreferrer">Google App passwords</a> (signed in as this account), name it “Guildhall”, and paste the 16-letter password here. Your normal password won’t work.
+              </li>
+              <li>No Google Cloud setup needed. You can remove the app password any time on that page to cut off access.</li>
+            </ol>
+          )}
           {provider === 'yahoo' && (
             <ol className="small muted">
               <li>

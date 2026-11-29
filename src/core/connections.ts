@@ -46,11 +46,17 @@ export const GdriveConnection = z.object({
 const Server = z.object({ host: z.string().min(1), port: z.number().int().min(1).max(65535) });
 export type MailServer = z.infer<typeof Server>;
 
-export const IMAP_PROVIDERS = ['yahoo', 'icloud', 'outlook', 'custom'] as const;
+export const IMAP_PROVIDERS = ['gmail', 'yahoo', 'icloud', 'outlook', 'custom'] as const;
 export type ImapProvider = (typeof IMAP_PROVIDERS)[number];
 
 /** Server settings for the common providers, and where to make an app password. */
 export const IMAP_PRESETS: Record<Exclude<ImapProvider, 'custom'>, { label: string; imap: MailServer; smtp: MailServer; appPasswordUrl: string }> = {
+  gmail: {
+    label: 'Gmail',
+    imap: { host: 'imap.gmail.com', port: 993 },
+    smtp: { host: 'smtp.gmail.com', port: 465 },
+    appPasswordUrl: 'https://myaccount.google.com/apppasswords',
+  },
   yahoo: {
     label: 'Yahoo Mail',
     imap: { host: 'imap.mail.yahoo.com', port: 993 },
@@ -147,7 +153,7 @@ export function splitToolName(name: string): { connectionId: string; tool: strin
 export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string }> = {
   gmail: { label: 'Gmail', emoji: '✉️' },
   gdrive: { label: 'Google Drive', emoji: '📁' },
-  imap: { label: 'Yahoo / IMAP mail', emoji: '📮' },
+  imap: { label: 'Email (app password)', emoji: '📮' },
   telegram: { label: 'Telegram bot', emoji: '💬' },
   mcp: { label: 'Other (MCP server)', emoji: '🔌' },
 };

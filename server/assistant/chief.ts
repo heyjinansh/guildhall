@@ -112,10 +112,10 @@ export const CHIEF_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['gmail', 'imap', 'gdrive', 'telegram', 'mcp'], description: 'gmail; imap for Yahoo/iCloud/Outlook mail; gdrive for Google Drive; telegram; mcp for a plugin' },
+        kind: { type: 'string', enum: ['gmail', 'imap', 'gdrive', 'telegram', 'mcp'], description: 'imap: any mailbox (Gmail, Yahoo, iCloud, Outlook) with an app password, the easiest setup and the default for email; gmail: Gmail via Google sign-in (needs a one-time Google Cloud setup); gdrive: Google Drive; telegram; mcp: a plugin' },
         name: str('e.g. "Personal Gmail"'),
         email: str('imap only: the mailbox address'),
-        provider: { type: 'string', enum: ['yahoo', 'icloud', 'outlook', 'custom'], description: 'imap only (default yahoo)' },
+        provider: { type: 'string', enum: ['gmail', 'yahoo', 'icloud', 'outlook', 'custom'], description: 'imap only: which mail provider (match the email address)' },
         access: strs('Agents allowed to use it, as "project/agent" (e.g. "ea/generalist", "ea/personal-gmail")'),
         write: { type: 'string', enum: ['off', 'ask', 'allow'], description: 'Sending/changing: off, ask the user (default), allow' },
         inbox: str('Telegram only: agent that answers messages, "project/agent"'),
@@ -167,7 +167,7 @@ How Guildhall is organised:
 - PROJECTS are goals with a lead (generalist) and a team. An employee can own projects (create_project with owner), e.g. the EA owns "Inbox triage" and "Travel". Projects can have sub-projects.
 - SPECIALISTS are reusable skill templates hired onto teams (add_to_team). One specialist template can be hired several times, e.g. an email assistant per inbox ("as": "personal-gmail").
 - TASKS (to-dos) live in each team's task list; employees track their own small to-dos there. Don't create projects for small to-dos.
-- CONNECTIONS are outside accounts (Gmail inboxes, a Telegram bot for the user's phone, plugins). Each lists exactly which agents may use it; sending needs the user's approval by default. Use set_up_account (it opens the form; the user signs in or pastes tokens themselves) and give_access.
+- CONNECTIONS are outside accounts (email inboxes, Google Drive, a Telegram bot for the user's phone, plugins). For email, prefer kind "imap" with an app password (works for Gmail, Yahoo, iCloud, Outlook; no developer setup). Each lists exactly which agents may use it; sending needs the user's approval by default. Use set_up_account (it opens the form; the user signs in or pastes tokens themselves) and give_access.
 - SCHEDULES make an agent do something regularly (schedule), e.g. "every weekday 7:30, brief me on what needs me", optionally sent to the user's phone via Telegram.
 - Every team has a GROUP CHAT with the user; hand-offs between agents appear there.
 
@@ -408,7 +408,9 @@ export class ChiefOfStaff {
       access: list(a, 'access') ?? [],
       permissions: { write: s(a, 'write') ?? (kind === 'telegram' ? 'allow' : 'ask') },
       ...(kind === 'telegram' && s(a, 'inbox') ? { inbox: s(a, 'inbox') } : {}),
-      ...(kind === 'imap' ? { email: s(a, 'email'), provider: s(a, 'provider') ?? 'yahoo' } : {}),
+      ...(kind === 'imap'
+        ? { email: s(a, 'email'), provider: s(a, 'provider') ?? (/@(gmail|googlemail)\./i.test(s(a, 'email') ?? '') ? 'gmail' : /@(icloud|me|mac)\./i.test(s(a, 'email') ?? '') ? 'icloud' : /@(outlook|hotmail|live)\./i.test(s(a, 'email') ?? '') ? 'outlook' : 'yahoo') }
+        : {}),
       ...(kind === 'mcp' ? { command: s(a, 'command') ?? 'npx', args: list(a, 'args') ?? [] } : {}),
     };
     const ok = ConnectionSchema.safeParse(def);

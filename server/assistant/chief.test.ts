@@ -81,6 +81,8 @@ describe('chief of staff tools', () => {
     const { chief, hub, saved } = await setup();
     expect(await chief.tools.set_up_account({ kind: 'imap', name: 'Yahoo', email: 'me@yahoo.com', access: ['ea/yahoo'] })).toMatchObject({ ok: true, message: expect.stringMatching(/app password/) });
     expect(hub.get('yahoo')).toMatchObject({ kind: 'imap', provider: 'yahoo', email: 'me@yahoo.com' });
+    await chief.tools.set_up_account({ kind: 'imap', name: 'Personal Gmail', email: 'me@gmail.com' });
+    expect(hub.get('personal-gmail')).toMatchObject({ kind: 'imap', provider: 'gmail' });
     expect(await chief.tools.schedule({ name: 'Morning briefing', team: 'ea', task: 'Brief me', every: 'weekdays 7:30' })).toMatchObject({ ok: true });
     expect(saved[0]).toMatchObject({ id: 'morning-briefing', project: 'ea', agent: 'generalist', every: 'weekdays 7:30' });
   });
