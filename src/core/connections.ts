@@ -1,5 +1,6 @@
 /**
- * Connections: outside accounts (Gmail inboxes, Telegram bots, any MCP server)
+ * Connections: outside accounts (Gmail inboxes, Yahoo / IMAP mailboxes,
+ * Telegram bots, any MCP server)
  * that agents can use. One YAML file per connection in workforce/connections/.
  *
  * Security model:
@@ -35,6 +36,56 @@ export const GmailConnection = z.object({
   account: z.string().optional(),
 });
 
+const Server = z.object({ host: z.string().min(1), port: z.number().int().min(1).max(65535) });
+export type MailServer = z.infer<typeof Server>;
+
+export const IMAP_PROVIDERS = ['yahoo', 'icloud', 'outlook', 'custom'] as const;
+export type ImapProvider = (typeof IMAP_PROVIDERS)[number];
+
+/** Server settings for the common providers, and where to make an app password. */
+export const IMAP_PRESETS: Record<Exclude<ImapProvider, 'custom'>, { label: string; imap: MailServer; smtp: MailServer; appPasswordUrl: string }> = {
+  yahoo: {
+    label: 'Yahoo Mail',
+    imap: { host: 'imap.mail.yahoo.com', port: 993 },
+    smtp: { host: 'smtp.mail.yahoo.com', port: 465 },
+    appPasswordUrl: 'https://login.yahoo.com/account/security',
+  },
+  icloud: {
+    label: 'iCloud Mail',
+    imap: { host: 'imap.mail.me.com', port: 993 },
+    smtp: { host: 'smtp.mail.me.com', port: 587 },
+    appPasswordUrl: 'https://account.apple.com/account/manage',
+  },
+  outlook: {
+    label: 'Outlook / Hotmail',
+    imap: { host: 'outlook.office365.com', port: 993 },
+    smtp: { host: 'smtp.office365.com', port: 587 },
+    appPasswordUrl: 'https://account.microsoft.com/security',
+  },
+};
+
+/** Any mailbox reachable over IMAP (reading) and SMTP (sending), signed in with an app password. */
+export const ImapConnection = z.object({
+  ...base('ask'),
+  kind: z.literal('imap'),
+  provider: z.enum(IMAP_PROVIDERS).default('yahoo'),
+  /** The mailbox address; also the sign-in user name. */
+  email: z.string().email(),
+  /** Only needed for `custom` (or to override a preset). */
+  imap: Server.optional(),
+  smtp: Server.optional(),
+});
+export type ImapConnection = z.infer<typeof ImapConnection>;
+
+/** The IMAP and SMTP servers to use, or a sentence saying what is missing. */
+export function imapServers(c: Pick<ImapConnection, 'provider' | 'imap' | 'smtp'>): { imap: MailServer; smtp: MailServer } | string {
+  const preset = c.provider === 'custom' ? undefined : IMAP_PRESETS[c.provider];
+  const imap = c.imap ?? preset?.imap;
+  const smtp = c.smtp ?? preset?.smtp;
+  if (!imap || !smtp) return 'A custom mailbox needs its IMAP and SMTP server (host and port).';
+  return { imap, smtp };
+}
+
 export const TelegramConnection = z.object({
   ...base('allow'),
   kind: z.literal('telegram'),
@@ -57,7 +108,7 @@ export const McpConnection = z.object({
   readTools: z.array(z.string()).default([]),
 });
 
-export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, TelegramConnection, McpConnection]);
+export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, ImapConnection, TelegramConnection, McpConnection]);
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type ConnectionKind = Connection['kind'];
 
@@ -88,6 +139,7 @@ export function splitToolName(name: string): { connectionId: string; tool: strin
 
 export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string }> = {
   gmail: { label: 'Gmail', emoji: '✉️' },
+  imap: { label: 'Yahoo / IMAP mail', emoji: '📮' },
   telegram: { label: 'Telegram bot', emoji: '💬' },
   mcp: { label: 'Other (MCP server)', emoji: '🔌' },
 };

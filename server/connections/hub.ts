@@ -26,6 +26,7 @@ import type { ToolDef } from '../mcp/tools';
 import type { ActionResult } from '../conductor/actions';
 import type { ApprovalRequest, Approvals, Decision } from '../conductor/approvals';
 import { gmailDriver, GoogleSignIn, parseGoogleClient, readGoogleClient } from './gmail';
+import { imapDriver } from './imap';
 import { mcpDriver } from './mcpProxy';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
 import { telegramDriver, TelegramDriver, TelegramHooks, TelegramUser } from './telegram';
@@ -51,7 +52,12 @@ interface Loaded {
 }
 
 /** Secret keys each kind keeps, so removing a connection removes them all. */
-const SECRET_KEYS: Record<Connection['kind'], string[]> = { gmail: ['refresh-token', 'scopes'], telegram: ['bot-token'], mcp: [] };
+const SECRET_KEYS: Record<Connection['kind'], string[]> = {
+  gmail: ['refresh-token', 'scopes'],
+  imap: ['app-password'],
+  telegram: ['bot-token'],
+  mcp: [],
+};
 
 export class ConnectionHub {
   private conns = new Map<string, Loaded>();
@@ -127,6 +133,8 @@ export class ConnectionHub {
     switch (def.kind) {
       case 'gmail':
         return gmailDriver(ctx as DriverContext<typeof def>);
+      case 'imap':
+        return imapDriver(ctx as DriverContext<typeof def>);
       case 'mcp':
         return mcpDriver(ctx as DriverContext<typeof def>);
       case 'telegram':
@@ -162,7 +170,7 @@ export class ConnectionHub {
     const mine = this.forAgent(who);
     if (!mine.length) return '';
     const line = (c: Connection) => {
-      const acct = c.kind === 'gmail' && c.account ? ` (${c.account})` : '';
+      const acct = c.kind === 'gmail' && c.account ? ` (${c.account})` : c.kind === 'imap' ? ` (${c.email})` : '';
       const w = c.permissions.write === 'allow' ? 'you may send/change things' : c.permissions.write === 'ask' ? 'sending or changing anything waits for the user’s approval' : 'read-only';
       return `- ${c.name}${acct}: ${KIND_LABELS[c.kind].label}; tools start with "${c.id}__"; ${w}.`;
     };
