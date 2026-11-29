@@ -51,6 +51,35 @@ add its secrets (stored by Guildhall, never shown to agents), and tick the agent
 Select an agent on the map and give it a task, or message your Telegram bot, e.g.
 *"What came in today that needs me? Most important first."*
 
+## 5. Schedules: ⏰ let agents work while you're away
+
+Without a schedule nothing runs unless you ask. A schedule is a task an agent runs on its own, with
+the result sent to your phone.
+
+**Example: a morning inbox briefing**
+1. Click **⏰ Schedules** → **＋ Morning inbox briefing** (offered while you have no schedules) or **＋ Schedule**.
+2. **Agent**: the one that pulls your inboxes together, e.g. the Inbox project's generalist (or the Prioritizer).
+3. **What to do each time**, e.g.:
+   *"Check every inbox you can read for what arrived since yesterday morning. List only what needs me,
+   most important first: who it's from, what they want, and by when. Then one line for anything I can
+   safely ignore. Keep it short enough to read on my phone."*
+4. **When**: `weekdays 7:30`. The line under it shows the next three runs, so you can check it.
+5. **Send the result to**: tick your Telegram bot. Save.
+6. Press **Run now** to try it straight away; the result appears under the schedule and on your phone.
+
+**When** accepts `daily 18:00`, `weekdays 7:30`, `weekends 10am`, `mondays 9:00`, `mon, thu 8:15`,
+`hourly`, `every 2h`, `every 30m`, or a cron line such as `0 7 * * 1-5`. Times are this Mac's local time.
+
+Good to know:
+- Guildhall (`npm run dev`) must be running, and the Mac awake, at the scheduled time. Runs missed while
+  it was off or asleep are **skipped** (the panel says so), not all fired at once when it comes back.
+  On a Mac mini that stays on, set *System Settings → Energy → Prevent automatic sleeping*.
+- If the agent is busy with something else, the run waits for it. A schedule never runs twice at once.
+- The switch turns a schedule off without deleting it; **Run now** still works.
+- Each schedule is a file in `workforce/schedules/`; every run is logged in `.guildhall/runs.jsonl`.
+- Anything the agent wants to send or change during a run still follows its connections' rules
+  (e.g. *Ask me* → approval on your phone).
+
 ## Safety notes
 - Agents never see passwords or tokens; they ask Guildhall, which checks the connection's access list.
 - With *Ask me*, nothing is sent until you approve it, in the browser or on your phone.
