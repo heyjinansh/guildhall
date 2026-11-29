@@ -129,3 +129,10 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: v
   .guild { display: none; }
   .inspector { max-height: 40vh; border-left: none; border-top: 1px solid var(--line); }
 }
+
+/* Mode switch + demo banner */
+.mode-switch { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
+.mode-switch button { border: none; background: transparent; padding: 4px 12px; border-radius: 7px; }
+.mode-switch button.active { background: var(--accent); color: #1a1400; font-weight: 600; }
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #2a2410; border-bottom: 1px solid #5a4a18; color: #f3e2b0; }
+.primary-sm { background: var(--accent); color: #1a1400; border-color: var(--accent); font-weight: 600; padding: 4px 10px; }

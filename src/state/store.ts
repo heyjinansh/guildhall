@@ -62,6 +62,12 @@ export function dispatch(e: RuntimeEvent) {
   notify();
 }
 
+/** Clear all live state, e.g. when switching between the demo and your workforce. */
+export function resetLive() {
+  state = { agents: {}, inFlight: [], log: [], learnings: {} };
+  notify();
+}
+
 export const FLIGHT_DURATION_MS = FLIGHT_MS;
 
 export function useLive<T>(select: (s: LiveState) => T): T {

@@ -78,8 +78,8 @@ channels:
     expect(wf.errors.join()).toMatch(/cycle/);
   });
 
-  it('ships a valid example workforce', async () => {
-    const root = path.resolve(__dirname, '../../../workforce');
+  it('ships a valid demo workforce', async () => {
+    const root = path.resolve(__dirname, '../../../demo/workforce');
     const load = async (d: string) =>
       Promise.all(
         (await fs.readdir(path.join(root, d))).map(async (f) => ({ path: f, text: await fs.readFile(path.join(root, d, f), 'utf8') })),

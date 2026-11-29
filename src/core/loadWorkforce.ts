@@ -1,19 +1,25 @@
-/** Browser loader: Vite bundles every YAML file under /workforce at build time. */
+/** Browser loader: Vite bundles the YAML under /workforce and /demo/workforce at build time. */
 import { buildWorkforce, SourceFile, Workforce } from './workforce';
+
+export type Mode = 'demo' | 'mine';
 
 const toFiles = (mods: Record<string, string>): SourceFile[] =>
   Object.entries(mods).map(([path, text]) => ({ path, text }));
 
-export function loadWorkforce(): Workforce {
-  const specialists = import.meta.glob<string>('/workforce/specialists/*.{yaml,yml}', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  });
-  const projects = import.meta.glob<string>('/workforce/projects/*.{yaml,yml}', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  });
-  return buildWorkforce(toFiles(specialists), toFiles(projects));
+const opts = { query: '?raw', import: 'default', eager: true } as const;
+
+export function loadWorkforces(): Record<Mode, Workforce> {
+  return {
+    mine: buildWorkforce(
+      toFiles(import.meta.glob<string>('/workforce/specialists/*.{yaml,yml}', opts)),
+      toFiles(import.meta.glob<string>('/workforce/projects/*.{yaml,yml}', opts)),
+    ),
+    demo: buildWorkforce(
+      toFiles(import.meta.glob<string>('/demo/workforce/specialists/*.{yaml,yml}', opts)),
+      toFiles(import.meta.glob<string>('/demo/workforce/projects/*.{yaml,yml}', opts)),
+    ),
+  };
 }
+
+/** True when the user hasn't defined anything yet: the cue for first-run setup. */
+export const isEmpty = (wf: Workforce) => wf.specialists.size === 0 && wf.projects.length === 0;

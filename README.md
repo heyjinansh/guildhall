@@ -31,7 +31,7 @@ context to each other, and get better over time.
      └─ 🧮 Costing ───────┘
 ```
 
-This exact workforce ships in [`workforce/`](workforce), alongside a second
+This exact workforce ships as the **Demo** ([`demo/workforce/`](demo/workforce)), alongside a second
 project that reuses the same specialists and a **Personal Life** project that
 uses the `personal` variant of the drafter.
 
@@ -45,14 +45,16 @@ npm run dev        # → http://localhost:5173
 
 Requires Node 20+.
 
+- **Demo:** an example workforce with simulated agents, so you can see how everything works before connecting anything.
+- **My workforce:** your own specialists and projects, stored in `workforce/` (starts empty).
 - **World view:** all projects. Click one to enter it.
 - **Project view:** the generalist sits in the middle, specialists ring around it, and sub-teams fan out. Drag to pan, scroll to zoom, click an agent to inspect it.
 - **＋ Create:** add a specialist, a variant of a specialist, or a project with its generalist and spec. In dev mode this writes YAML into `workforce/`, and the map reloads.
 
 ## Set up your own workforce
 
-Your workforce is just YAML in `workforce/`. Fork the repo, then delete the
-examples and add your own, either in the UI or by hand:
+Your workforce is just YAML in `workforce/` (empty in a fresh fork; the demo
+lives separately in `demo/workforce/`). Add files in the UI or by hand:
 
 ```yaml
 # workforce/specialists/drafter.yaml
@@ -96,7 +98,7 @@ Full field reference: [`src/core/schema.ts`](src/core/schema.ts).
 | Command | |
 | --- | --- |
 | `npm run dev` | Start the IDE with the file-writing workforce API |
-| `npm run validate` | Validate everything in `workforce/` |
+| `npm run validate` | Validate `workforce/` and `demo/workforce/` |
 | `npm test` | Unit tests |
 | `npm run build` | Typecheck and build a static bundle (read-only, no create API) |
 

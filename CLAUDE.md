@@ -12,4 +12,5 @@
 - `src/runtime`: AgentRuntime adapters (Simulated today)
 - `src/ui`: React + SVG views
 - `server/`: dev-server API that writes `workforce/*.yaml`
-- `workforce/`: the user's specialists, variants and projects
+- `workforce/`: the user's own specialists, variants and projects (starts empty)
+- `demo/workforce/`: the example workforce shown in Demo mode (simulated runtime)
