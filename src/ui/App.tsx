@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { isEmpty, loadWorkforces, Mode } from '../core/loadWorkforce';
-import { IdleRuntime } from '../runtime/idle';
+import { ConductorRuntime } from '../runtime/conductor';
 import { SimulatedRuntime } from '../runtime/simulated';
 import type { AgentRuntime } from '../runtime/types';
 import { dispatch, resetLive } from '../state/store';
@@ -38,8 +38,8 @@ export function App() {
   const workforces = useMemo(loadWorkforces, []);
   const [mode, setModeState] = useState<Mode>(() => initialMode(isEmpty(workforces.mine)));
   const workforce = workforces[mode];
-  // The demo is always simulated; your workforce uses a real runtime (not connected yet).
-  const runtime: AgentRuntime = useMemo(() => (mode === 'demo' ? new SimulatedRuntime() : new IdleRuntime()), [mode]);
+  // The demo is always simulated; your workforce runs on your own AI tools via the local conductor.
+  const runtime: AgentRuntime = useMemo(() => (mode === 'demo' ? new SimulatedRuntime() : new ConductorRuntime()), [mode]);
   const [running, setRunning] = useState(true);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);

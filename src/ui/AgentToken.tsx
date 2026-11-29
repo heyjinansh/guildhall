@@ -1,5 +1,6 @@
 import type { AgentInstance } from '../core/workforce';
 import type { AgentLive } from '../state/store';
+import { PROVIDERS } from '../core/providers';
 
 interface Props {
   agent: AgentInstance;
@@ -39,6 +40,12 @@ export function AgentToken({ agent, x, y, live, selected, onSelect }: Props) {
         <text className="sublabel" y={r + 42}>
           {agent.role}
         </text>
+      )}
+      {live?.provider && status !== 'idle' && (
+        <g className="provider-badge" transform={`translate(${r * 0.75} ${-r * 0.75})`}>
+          <rect x={-4} y={-11} width={PROVIDERS[live.provider].name.length * 6.4 + 10} height={18} rx={9} />
+          <text x={2} y={2}>{PROVIDERS[live.provider].name}</text>
+        </g>
       )}
       {showBubble && (
         <g className="bubble" transform={`translate(0 ${-r - 22})`}>

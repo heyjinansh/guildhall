@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { AgentRuntime, RuntimeEvent } from '../runtime/types';
 import type { ResolvedProject, Workforce } from '../core/workforce';
-import { agentKey, learningKey, useLive } from '../state/store';
+import { agentKey, learningKey, TranscriptEntry, useLive } from '../state/store';
+import { PROVIDERS } from '../core/providers';
 import { CHANNEL_COLORS } from './colors';
 
 interface Props {
@@ -15,6 +16,7 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
   const log = useLive((s) => s.log);
   const learnings = useLive((s) => s.learnings);
   const live = useLive((s) => s.agents);
+  const transcripts = useLive((s) => s.transcripts);
   const [draft, setDraft] = useState('');
 
   const agent = project && agentId ? project.agents.find((a) => a.id === agentId) : null;
@@ -82,6 +84,7 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
         {st?.status ?? 'idle'}
         {st?.activity ? ` — ${st.activity}` : ''}
       </div>
+      {st?.provider && <span className="pill provider-pill">⚡ {PROVIDERS[st.provider].name}</span>}
 
       {agent.kind === 'generalist' && (
         <>
@@ -125,20 +128,36 @@ export function Inspector({ workforce, project, agentId, runtime }: Props) {
         </ul>
       </Section>
       {runtime.instruct && (
-        <form
-          className="instruct"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!draft.trim()) return;
-            runtime.instruct!(project.def.id, agent.id, draft.trim());
-            setDraft('');
-          }}
-        >
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Instruct ${agent.name}…`} />
-        </form>
+        <Section title={runtime.name === 'Simulated' ? 'Instruct (simulated)' : 'Work with this agent'}>
+          <Transcript entries={transcripts[agentKey(project.def.id, agent.id)] ?? []} />
+          <form
+            className="instruct"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!draft.trim()) return;
+              runtime.instruct!(project.def.id, agent.id, draft.trim());
+              setDraft('');
+            }}
+          >
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Give ${agent.name} a task…`} />
+          </form>
+        </Section>
       )}
       <EventLog events={mine} workforce={workforce} />
     </aside>
+  );
+}
+
+function Transcript({ entries }: { entries: TranscriptEntry[] }) {
+  if (!entries.length) return null;
+  return (
+    <ol className="transcript">
+      {entries.slice(-30).map((e, i) => (
+        <li key={i} className={`t-${e.role}`}>
+          {e.role === 'system' ? <span className="muted">{e.text}</span> : <div className="t-text">{e.text}{e.streaming && <span className="cursor">▍</span>}</div>}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -173,5 +192,13 @@ function describe(e: RuntimeEvent) {
       return `${e.from} → ${e.to} [${e.kind}] ${e.text}`;
     case 'learning':
       return `📚 ${e.variantId ? `${e.templateId}@${e.variantId}` : e.templateId} learned: ${e.text}`;
+    case 'task':
+      return `${e.agentId} was given a task: ${e.prompt.slice(0, 80)}`;
+    case 'provider':
+      return `${e.agentId}: ${PROVIDERS[e.provider].name} ${e.change === 'using' ? 'in use' : e.change === 'limited' ? 'out of usage' : 'unavailable'}`;
+    case 'output':
+      return `${e.agentId} is writing…`;
+    case 'result':
+      return `${e.agentId} ${e.ok ? 'finished' : 'could not finish'}${e.provider ? ` (${PROVIDERS[e.provider].name})` : ''}`;
   }
 }

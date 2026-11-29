@@ -10,7 +10,8 @@
  * inject shell commands.
  */
 import { spawn } from 'node:child_process';
-import { PROVIDERS, ProviderId } from '../../src/core/providers';
+import type { ProviderId } from '../../src/core/providers';
+import { binFor } from './bins';
 import { isLimitMessage } from './limits';
 import type { AdapterResult, ProviderAdapter, TaskRequest } from './router';
 
@@ -40,10 +41,7 @@ const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
 const tail = (s: string, n = 2000) => (s.length > n ? `…${s.slice(-n)}` : s);
 
 export function cliAdapter(spec: CliSpec, opts: { timeoutMs?: number } = {}): ProviderAdapter {
-  // GUILDHALL_BIN_<ID> (e.g. GUILDHALL_BIN_CLAUDE_CODE) points at a different binary,
-  // useful for testing the full flow with a fake CLI.
-  const envKey = `GUILDHALL_BIN_${spec.id.toUpperCase().replace(/-/g, '_')}`;
-  const bin = spec.bin ?? process.env[envKey] ?? PROVIDERS[spec.id].bin;
+  const bin = spec.bin ?? binFor(spec.id);
   return {
     id: spec.id,
     run(task, onOutput, signal) {
