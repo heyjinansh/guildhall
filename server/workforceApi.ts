@@ -75,6 +75,7 @@ export function workforceApi(): Plugin {
   return {
     name: 'guildhall-workforce-api',
     configureServer(server) {
+      if (process.env.VITEST) return; // tests construct these pieces directly
       const h = createHandlers(server.config.root);
       server.middlewares.use('/api/workforce', async (req: IncomingMessage, res: ServerResponse, next) => {
         const send = (status: number, payload: unknown) => sendJson(res, status, payload);

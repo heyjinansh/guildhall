@@ -36,6 +36,7 @@ export function conductorApi(): Plugin {
   return {
     name: 'guildhall-conductor',
     async configureServer(server) {
+      if (process.env.VITEST) return; // tests construct these pieces directly
       const root = server.config.root;
       const c = createConductor(root);
       const ledger = await Ledger.open(root);
