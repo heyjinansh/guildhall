@@ -11,11 +11,14 @@ import type { Connection } from '../../src/core/connections';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
 import { ConnError, ConnStatus, DriverContext } from './types';
 
-export type GoogleDef = Extract<Connection, { kind: 'gmail' }>;
+export type GoogleDef = Extract<Connection, { kind: 'gmail' | 'gdrive' }>;
 export type GoogleKind = GoogleDef['kind'];
 
 const GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const GMAIL_COMPOSE = 'https://www.googleapis.com/auth/gmail.compose';
+const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
+/** Only files Guildhall itself creates; agents can't change anything else in the Drive. */
+const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 
 const canWrite = (def: GoogleDef) => def.permissions.write !== 'off';
 
@@ -24,6 +27,8 @@ export function scopesFor(def: GoogleDef): string[] {
   switch (def.kind) {
     case 'gmail':
       return [GMAIL_READ, ...(canWrite(def) ? [GMAIL_COMPOSE] : [])];
+    case 'gdrive':
+      return [DRIVE_READ, ...(canWrite(def) ? [DRIVE_FILE] : [])];
   }
 }
 
@@ -35,10 +40,14 @@ async function accountFor(kind: GoogleKind, accessToken: string, fetchFn: typeof
       const r = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/profile', { headers });
       return ((await r.json()) as { emailAddress?: string }).emailAddress ?? 'unknown';
     }
+    case 'gdrive': {
+      const r = await fetchFn('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers });
+      return ((await r.json()) as { user?: { emailAddress?: string } }).user?.emailAddress ?? 'unknown';
+    }
   }
 }
 
-export const isGoogleKind = (kind: string): kind is GoogleKind => kind === 'gmail';
+export const isGoogleKind = (kind: string): kind is GoogleKind => kind === 'gmail' || kind === 'gdrive';
 
 export interface GoogleClient {
   clientId: string;

@@ -1,5 +1,5 @@
 /**
- * Connections: outside accounts (Gmail inboxes, Telegram bots, any MCP server)
+ * Connections: outside accounts (Gmail inboxes, Google Drives, Telegram bots, any MCP server)
  * that agents can use. One YAML file per connection in workforce/connections/.
  *
  * Security model:
@@ -35,6 +35,13 @@ export const GmailConnection = z.object({
   account: z.string().optional(),
 });
 
+export const GdriveConnection = z.object({
+  ...base('ask'),
+  kind: z.literal('gdrive'),
+  /** The signed-in address (filled in after you connect). */
+  account: z.string().optional(),
+});
+
 export const TelegramConnection = z.object({
   ...base('allow'),
   kind: z.literal('telegram'),
@@ -57,7 +64,7 @@ export const McpConnection = z.object({
   readTools: z.array(z.string()).default([]),
 });
 
-export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, TelegramConnection, McpConnection]);
+export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, GdriveConnection, TelegramConnection, McpConnection]);
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type ConnectionKind = Connection['kind'];
 
@@ -88,6 +95,7 @@ export function splitToolName(name: string): { connectionId: string; tool: strin
 
 export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string }> = {
   gmail: { label: 'Gmail', emoji: '✉️' },
+  gdrive: { label: 'Google Drive', emoji: '📁' },
   telegram: { label: 'Telegram bot', emoji: '💬' },
   mcp: { label: 'Other (MCP server)', emoji: '🔌' },
 };
