@@ -2,7 +2,7 @@
 
 ## 1. Run it
 
-You need Node 20 or newer, and Claude Code installed and signed in (`claude` in a terminal).
+You need Node 22.13 or newer, and Claude Code installed and signed in (`claude` in a terminal).
 
 ```bash
 cd ~/code/lab/guildhall
