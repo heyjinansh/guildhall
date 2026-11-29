@@ -38,4 +38,11 @@ describe('Claude Code stream parsing', () => {
     expect(toolLabel('Bash')).toBe('Bash');
     expect(describeInput({ name: 'Ava', goals: ['inbox'], empty: '' })).toBe('name: Ava\ngoals: ["inbox"]');
   });
+
+  it('hides Claude Code’s own tool-loading step', () => {
+    const s = new ClaudeStream();
+    s.push(JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'ToolSearch', input: { query: 'x' } }, { type: 'tool_use', id: 't2', name: 'mcp__guildhall__overview', input: {} }] } }) + '\n');
+    s.push(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'loaded' }] } }) + '\n');
+    expect(s.all().map((x) => x.title)).toEqual(['overview']);
+  });
 });

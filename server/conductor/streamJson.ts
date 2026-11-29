@@ -8,6 +8,8 @@ import type { Step, StepUpdate } from '../../src/runtime/types';
 export type { Step, StepUpdate };
 
 const MAX_RESULT = 1500;
+/** Claude Code's own bookkeeping tools: not part of the agent's work, so not shown. */
+const HIDDEN_TOOLS = new Set(['ToolSearch']);
 const MAX_INPUT = 600;
 
 /** "mcp__guildhall__hire_employee" → "hire_employee"; "mcp__personal-gmail__search" → "personal-gmail: search". */
@@ -115,7 +117,7 @@ export class ClaudeStream {
         const b = ev.content_block as Block;
         if (b.type === 'thinking') out.push(this.upsert({ step: { id, kind: 'thinking', text: '' } }));
         else if (b.type === 'text') out.push(this.upsert({ step: { id, kind: 'text', text: '' } }));
-        else if (b.type === 'tool_use') {
+        else if (b.type === 'tool_use' && !HIDDEN_TOOLS.has(b.name ?? '')) {
           this.toolStep.set(b.id ?? id, id);
           out.push(this.upsert({ step: { id, kind: 'tool', title: toolLabel(b.name ?? 'tool'), text: '' } }));
         }
@@ -135,6 +137,7 @@ export class ClaudeStream {
       m.content.forEach((b, i) => {
         const id = `${m.id}:${i}`;
         if (b.type === 'tool_use') {
+          if (HIDDEN_TOOLS.has(b.name ?? '')) return;
           this.toolStep.set(b.id ?? id, id);
           out.push(this.upsert({ step: { id, kind: 'tool', title: toolLabel(b.name ?? 'tool'), text: describeInput(b.input) } }));
         } else if (!this.streamed.has(m.id)) {
