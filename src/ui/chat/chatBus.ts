@@ -3,10 +3,21 @@
  * to date by the conductor's events, plus the Chief of Staff's status.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { ChatMessage, RuntimeEvent } from '../../runtime/types';
+import type { ChatMessage, RuntimeEvent, Step } from '../../runtime/types';
 
 const threads = new Map<string, ChatMessage[]>();
 let chiefThinking = false;
+/** What each agent is doing right now, step by step, keyed "project/agent" (Chief of Staff: "_hall/chief-of-staff"). */
+const liveSteps = new Map<string, Step[]>();
+export const CHIEF_KEY = '_hall/chief-of-staff';
+
+function applyStep(key: string, u: Extract<RuntimeEvent, { type: 'step' }>['update']) {
+  const list = [...(liveSteps.get(key) ?? [])];
+  const i = list.findIndex((x) => x.id === u.step.id);
+  if (i < 0) list.push({ kind: 'text', text: '', ...u.step } as Step);
+  else list[i] = u.append ? { ...list[i], text: list[i].text + (u.step.text ?? '') } : { ...list[i], ...u.step };
+  liveSteps.set(key, list);
+}
 let version = 0;
 const subs = new Set<() => void>();
 const uiSubs = new Set<(e: Extract<RuntimeEvent, { type: 'ui' }>) => void>();
@@ -20,9 +31,18 @@ export function chatEvent(e: RuntimeEvent) {
   if (e.type === 'thread-message') {
     const list = threads.get(e.message.thread);
     if (list && !list.some((m) => m.id === e.message.id)) threads.set(e.message.thread, [...list, e.message]);
+    // The reply carries its own steps now; stop showing the live ones.
+    if (e.message.kind === 'result' || e.message.kind === 'error') liveSteps.delete(e.message.from === 'chief-of-staff' ? CHIEF_KEY : e.message.from);
+    notify();
+  } else if (e.type === 'step') {
+    applyStep(`${e.projectId}/${e.agentId}`, e.update);
+    notify();
+  } else if (e.type === 'task') {
+    liveSteps.delete(`${e.projectId}/${e.agentId}`);
     notify();
   } else if (e.type === 'chief') {
     chiefThinking = e.status === 'thinking';
+    if (chiefThinking) liveSteps.delete(CHIEF_KEY);
     notify();
   } else if (e.type === 'ui') {
     uiSubs.forEach((f) => f(e));
@@ -36,6 +56,12 @@ export function onUiRequest(f: (e: Extract<RuntimeEvent, { type: 'ui' }>) => voi
 
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 const useVersion = () => useSyncExternalStore(subscribe, () => version);
+
+/** Live steps for an agent while it works. */
+export function useLiveSteps(key: string): Step[] {
+  useVersion();
+  return liveSteps.get(key) ?? [];
+}
 
 export function useChiefThinking() {
   useVersion();

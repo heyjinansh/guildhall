@@ -12,7 +12,8 @@ import { Inspector } from '../Inspector';
 import { Markdown } from '../Markdown';
 import { ProjectView } from '../ProjectView';
 import { WorldView } from '../WorldView';
-import { postMessage, useChiefThinking, useThread, useThreadList } from './chatBus';
+import { CHIEF_KEY, postMessage, useChiefThinking, useLiveSteps, useThread, useThreadList } from './chatBus';
+import { Process, ProcessSummary } from './Process';
 import { Route, routeThread } from './route';
 import { DataView } from './DataView';
 
@@ -234,10 +235,8 @@ function ChatPane({
       : project
         ? `Group chat · ${project.agents.map((a) => a.name).join(', ')}. Messages go to ${project.def.generalist.name} unless you @mention someone.`
         : '';
-  const working = project
-    ? project.agents
-        .filter((a) => (!agentId || a.id === agentId) && ['thinking', 'working', 'talking'].includes(live[agentKey(project.def.id, a.id)]?.status ?? ''))
-        .map((a) => `${a.name}${live[agentKey(project.def.id, a.id)]?.activity ? ` (${live[agentKey(project.def.id, a.id)]?.activity})` : ''}`)
+  const workingAgents = project
+    ? project.agents.filter((a) => (!agentId || a.id === agentId) && ['thinking', 'working', 'talking'].includes(live[agentKey(project.def.id, a.id)]?.status ?? ''))
     : [];
 
   const send = async (text = draft) => {
@@ -279,8 +278,9 @@ function ChatPane({
         {messages.map((m, i) => (
           <MessageRow key={m.id} m={m} prev={messages[i - 1]} names={names} approvals={approvals} reloadApprovals={reloadApprovals} />
         ))}
-        {isHall && chiefThinking && <div className="typing">🗂️ Chief of Staff is working on it…</div>}
-        {working.length > 0 && <div className="typing">⏳ {working.join(', ')} working…</div>}
+        {isHall && chiefThinking && <LiveWork agentKeyStr={CHIEF_KEY} who={names.get('chief-of-staff')!} />}
+        {project &&
+          workingAgents.map((a) => <LiveWork key={a.id} agentKeyStr={agentKey(project.def.id, a.id)} who={names.get(agentKey(project.def.id, a.id))!} activity={live[agentKey(project.def.id, a.id)]?.activity} />)}
         <div ref={endRef} />
       </div>
       <form
@@ -338,6 +338,7 @@ function MessageRow({
         </div>
       )}
       <div className="msg-body">
+        {m.steps && m.steps.length > 0 && <ProcessSummary steps={m.steps} />}
         {m.kind === 'approval' ? (
           <ApprovalCard m={m} approval={approvals.find((a) => a.id === m.approvalId)} reload={reloadApprovals} />
         ) : mine ? (
@@ -346,6 +347,28 @@ function MessageRow({
           <Markdown text={m.text} />
         )}
       </div>
+    </div>
+  );
+}
+
+/** An agent at work, step by step, like the CLI shows it. */
+function LiveWork({ agentKeyStr, who, activity }: { agentKeyStr: string; who: { name: string; emoji: string; color: string }; activity?: string }) {
+  const steps = useLiveSteps(agentKeyStr);
+  const ref = useRef<HTMLDivElement>(null);
+  const size = steps.length + (steps[steps.length - 1]?.text.length ?? 0);
+  useEffect(() => {
+    // Follow along as it works, unless you've scrolled up to read something.
+    const box = ref.current?.closest('.chat-scroll');
+    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight;
+  }, [size]);
+  return (
+    <div className="msg live-work" ref={ref}>
+      <div className="msg-head">
+        <span className="msg-avatar" style={{ background: who.color }}>{who.emoji}</span>
+        <strong>{who.name}</strong>
+        <span className="muted small"><span className="spin" /> {activity ?? 'working'}</span>
+      </div>
+      <div className="msg-body">{steps.length ? <Process steps={steps} live /> : <div className="muted small">Starting…</div>}</div>
     </div>
   );
 }
