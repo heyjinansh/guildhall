@@ -21,7 +21,23 @@ export interface TaskInput {
   projectId: string;
   agentId: string;
   prompt: string;
+  /** Who is asking: "user" (default), "chief-of-staff", or an agent as "project/agent". */
+  from?: string;
+  /** Conversation this belongs to (default: your direct chat with the agent). */
+  thread?: string;
+  /** false when the message was already recorded (e.g. a group-chat post). */
+  record?: boolean;
 }
+
+/** Where conversations are kept (the database). */
+export interface ThreadStore {
+  addMessage(m: { thread: string; projectId: string | null; from: string; to: string[]; kind: 'message' | 'task' | 'result' | 'error'; text: string }): unknown;
+  thread(thread: string, limit?: number): { from: string; text: string; kind: string }[];
+}
+
+export const dmThread = (projectId: string, agentId: string) => `dm:${projectId}/${agentId}`;
+export const groupThread = (projectId: string) => `group:${projectId}`;
+const CONTEXT_MESSAGES = 12;
 
 /** How a task ended. */
 export interface TaskOutcome {
@@ -45,6 +61,13 @@ export class ConductorService {
     private extraInstructions: (who: Identity) => string = () => '',
   ) {}
 
+  private threads?: ThreadStore;
+
+  /** Record conversations (and give agents their recent history) from now on. */
+  attachThreads(t: ThreadStore) {
+    this.threads = t;
+  }
+
   /** Is this agent working on something right now? */
   isBusy(projectId: string, agentId: string) {
     return this.busy.has(`${projectId}/${agentId}`);
@@ -55,7 +78,8 @@ export class ConductorService {
     return token ? this.tokens.get(token) : undefined;
   }
 
-  private mcpFor(who: Identity): { launch?: McpLaunch; release: () => void } {
+  /** Launch details for the Guildhall MCP server, tied to one identity by a run token. */
+  mcpFor(who: Identity): { launch?: McpLaunch; release: () => void } {
     if (!this.mcp) return { release: () => {} };
     const token = randomBytes(24).toString('hex');
     this.tokens.set(token, who);
@@ -119,6 +143,23 @@ export class ConductorService {
     this.busy.add(key);
 
     const ids = { projectId: project.def.id, agentId: agent.id };
+    const from = input.from ?? 'user';
+    const thread = input.thread ?? dmThread(project.def.id, agent.id);
+    const names = new Map<string, string>(wf.projects.flatMap((p) => p.agents.map((a): [string, string] => [`${p.def.id}/${a.id}`, a.name])));
+    const nameOf = (k: string) => (k === 'user' ? 'You (the user)' : k === 'chief-of-staff' ? 'Chief of Staff' : (names.get(k) ?? k));
+    // The conversation so far, so agents remember what was said in this thread.
+    const past = this.threads?.thread(thread, CONTEXT_MESSAGES + 1) ?? [];
+    if (input.record === false && past.length) past.pop(); // the new message is already the last one
+    const history = past.slice(-CONTEXT_MESSAGES).map((m) => `${nameOf(m.from)}: ${m.text.length > 1500 ? `${m.text.slice(0, 1500)}…` : m.text}`);
+    if (input.record !== false) {
+      this.threads?.addMessage({ thread, projectId: project.def.id, from, to: [key], kind: from === 'user' ? 'message' : 'task', text: prompt });
+    }
+    const fullPrompt = history.length
+      ? `Conversation so far:\n\n${history.join('\n\n')}\n\n---\n\nNew message from ${nameOf(from)}:\n\n${prompt}`
+      : from === 'user'
+        ? prompt
+        : `From ${nameOf(from)}:\n\n${prompt}`;
+    const reply = (ok: boolean, text: string) => this.threads?.addMessage({ thread, projectId: project.def.id, from: key, to: [from], kind: ok ? 'result' : 'error', text });
     this.emit({ type: 'task', at: this.now(), ...ids, prompt });
     this.emit({ type: 'status', at: this.now(), ...ids, status: 'thinking', activity: 'Picking an AI tool' });
 
@@ -128,7 +169,7 @@ export class ConductorService {
         const cwd = await ensureVault(this.root, project);
         const result = await this.router.route(
           {
-            prompt,
+            prompt: fullPrompt,
             cwd,
             ...ids,
             specialistId: agent.templateId ?? undefined,
@@ -153,20 +194,24 @@ export class ConductorService {
         if (result.status === 'ok') {
           this.emit({ type: 'result', at, ...ids, ok: true, text: result.output, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'idle' });
+          reply(true, result.output);
           return { ok: true, text: result.output };
         } else if (result.status === 'error') {
           this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Task failed' });
+          reply(false, result.message);
           return { ok: false, text: result.message };
         } else {
           const text = `None of your AI tools could run this task:\n${explainAttempts(result.attempts, PROVIDER_NAMES)}`;
           this.emit({ type: 'result', at, ...ids, ok: false, text });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Waiting for an AI tool' });
+          reply(false, text);
           return { ok: false, text };
         }
       } catch (e) {
         this.emit({ type: 'result', at: this.now(), ...ids, ok: false, text: (e as Error).message });
         this.emit({ type: 'status', at: this.now(), ...ids, status: 'blocked', activity: 'Task failed' });
+        reply(false, (e as Error).message);
         return { ok: false, text: (e as Error).message };
       } finally {
         this.busy.delete(key);

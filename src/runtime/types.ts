@@ -66,7 +66,27 @@ export type RunEvent =
       summary: string;
     }
   /** Files in workforce/ changed (by an agent or by hand); the UI should reload them. */
-  | { type: 'workforce-changed'; at: number };
+  | { type: 'workforce-changed'; at: number }
+  /** A message was added to a conversation (your chats, group chats, agent hand-offs). */
+  | { type: 'thread-message'; at: number; message: ChatMessage }
+  /** The Chief of Staff started or finished thinking. */
+  | { type: 'chief'; at: number; status: 'thinking' | 'idle' }
+  /** The Chief of Staff asked the app to show something (a panel, an employee, a project). */
+  | { type: 'ui'; at: number; open: 'connections' | 'approvals' | 'ai-tools' | 'project' | 'agent'; projectId?: string; agentId?: string; connectionId?: string };
+
+/** One message in a conversation. Threads: "hall" (you + Chief of Staff), "group:<project>", "dm:<project>/<agent>". */
+export interface ChatMessage {
+  id: string;
+  thread: string;
+  projectId: string | null;
+  at: number;
+  /** "user", "chief-of-staff", "system", or an agent as "project/agent". */
+  from: string;
+  to: string[];
+  kind: 'message' | 'task' | 'result' | 'error' | 'approval' | 'system';
+  text: string;
+  approvalId?: string;
+}
 
 export type Listener = (e: RuntimeEvent) => void;
 

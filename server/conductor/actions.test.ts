@@ -9,7 +9,7 @@ import { Approvals } from './approvals';
 let root: string;
 let actions: Actions;
 let approvals: Approvals;
-let started: { projectId: string; agentId: string; prompt: string }[];
+let started: { projectId: string; agentId: string; prompt: string; from?: string; thread?: string }[];
 
 const w = (rel: string, text: string) => fs.mkdir(path.dirname(path.join(root, rel)), { recursive: true }).then(() => fs.writeFile(path.join(root, rel), text));
 
@@ -84,7 +84,8 @@ describe('delegation', () => {
     expect((await actions.delegateTask(G('bridge'), { agent: 'comms', prompt: 'Draft the invite' })).ok).toBe(true);
     expect((await actions.delegateTask(G('bridge'), { agent: 'generalist', project: 'launch-event', prompt: 'Plan it' })).ok).toBe(true);
     expect(started.map((s) => `${s.projectId}/${s.agentId}`)).toEqual(['bridge/comms', 'launch-event/generalist']);
-    expect(started[0].prompt).toMatch(/^\[From Bridge Lead\]/);
+    // Hand-offs are recorded as coming from the delegator, in the target project's group chat.
+    expect(started[0]).toMatchObject({ prompt: 'Draft the invite', from: 'bridge/generalist', thread: 'group:bridge' });
     expect((await actions.delegateTask(G('bridge'), { agent: 'generalist', project: 'home', prompt: 'x' })).ok).toBe(false);
   });
 });

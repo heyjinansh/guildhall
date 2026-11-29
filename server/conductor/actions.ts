@@ -31,7 +31,7 @@ export interface ActionDeps {
   root: string;
   approvals: Approvals;
   /** Start a task for an agent (the conductor service). */
-  startTask: (t: { projectId: string; agentId: string; prompt: string }) => Promise<unknown>;
+  startTask: (t: { projectId: string; agentId: string; prompt: string; from?: string; thread?: string }) => Promise<unknown>;
   now?: () => Date;
 }
 
@@ -199,11 +199,12 @@ export class Actions {
     const target = wf.projects.find((p) => p.def.id === targetProjectId)?.agents.find((x) => x.id === a.agent);
     if (!target) return { ok: false, message: `No agent "${a.agent}" in ${targetProjectId}.` };
     try {
-      await this.d.startTask({ projectId: targetProjectId, agentId: a.agent, prompt: `[From ${me.name}] ${a.prompt}` });
+      // Hand-offs happen in the project's group chat, so the user can see who asked whom for what.
+      await this.d.startTask({ projectId: targetProjectId, agentId: a.agent, prompt: a.prompt, from: `${who.projectId}/${who.agentId}`, thread: `group:${targetProjectId}` });
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
-    return { ok: true, message: `Task sent to ${target.name}. Its result will appear in its vault and transcript.` };
+    return { ok: true, message: `Task sent to ${target.name}. Its reply will appear in the project's group chat.` };
   }
 
   /** Read a file from a project's vault, subject to the access rules. */

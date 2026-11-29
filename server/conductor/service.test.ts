@@ -7,6 +7,7 @@ import type { RuntimeEvent } from '../../src/runtime/types';
 import { Ledger } from './ledger';
 import { AdapterResult, ProviderAdapter, Router, TaskRequest } from './router';
 import { ConductorService } from './service';
+import { GuildDb } from '../data/db';
 
 async function workspace() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guildhall-'));
@@ -106,5 +107,25 @@ describe('chief of staff', () => {
     const root = await workspace();
     const svc = new ConductorService(root, new Router({ codex: adapter('codex', { kind: 'ok', output: 'no idea' }) }, new Ledger(), () => ProviderPrefsSchema.parse({})));
     await expect(svc.plan('paint my house')).rejects.toThrow(/did not return a plan/);
+  });
+
+  it('records each exchange in its thread and replays the conversation to the agent', async () => {
+    const root = await workspace();
+    const seen: TaskRequest[] = [];
+    const replies = ['Hi! What should I write?', 'Done: a warm note.'];
+    const a: ProviderAdapter = { id: 'claude-code', run: async (t) => (seen.push(t), { kind: 'ok', output: replies[seen.length - 1] }) };
+    const svc = new ConductorService(root, new Router({ 'claude-code': a }, new Ledger(), () => ProviderPrefsSchema.parse({})));
+    const db = new GuildDb(':memory:');
+    svc.attachThreads(db);
+    await (await svc.start({ projectId: 'home', agentId: 'drafter', prompt: 'Hello' })).done;
+    await (await svc.start({ projectId: 'home', agentId: 'drafter', prompt: 'A thank-you note for Grandma' })).done;
+    expect(db.thread('dm:home/drafter').map((m) => `${m.from}: ${m.text}`)).toEqual([
+      'user: Hello',
+      'home/drafter: Hi! What should I write?',
+      'user: A thank-you note for Grandma',
+      'home/drafter: Done: a warm note.',
+    ]);
+    // The second run sees the first exchange.
+    expect(seen[1].prompt).toMatch(/Conversation so far:[\s\S]*Hello[\s\S]*What should I write\?[\s\S]*New message from You \(the user\):\s+A thank-you note/);
   });
 });
