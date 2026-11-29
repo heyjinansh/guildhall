@@ -116,6 +116,8 @@ export function imapDriver(ctx: DriverContext<ImapConnection>): Driver {
   const { def } = ctx;
   const who = def.email;
   let client: ImapFlow | undefined;
+  let clientPass: string | undefined;
+  let refused: { pass: string; error: Error } | undefined;
   let connecting: Promise<ImapFlow> | undefined;
   let idle: NodeJS.Timeout | undefined;
 
@@ -143,37 +145,44 @@ export function imapDriver(ctx: DriverContext<ImapConnection>): Driver {
     clearTimeout(idle);
     idle = setTimeout(drop, IDLE_CLOSE);
     idle.unref?.();
-    if (client?.usable) return client;
     if (connecting) return connecting;
-    const { imap: server } = servers();
-    const pass = await password();
-    const c = new ImapFlow({
-      host: server.host,
-      port: server.port,
-      secure: server.port === 993,
-      auth: { user: def.email, pass },
-      logger: false,
-      connectionTimeout: 15_000,
-      greetingTimeout: 15_000,
-      socketTimeout: 120_000,
-    });
-    c.on('error', (e: Error) => ctx.log(`${def.id}: ${e.message}`));
-    c.on('close', () => {
-      if (client === c) client = undefined;
-    });
-    connecting = c
-      .connect()
-      .then(() => {
-        client = c;
-        return c;
-      })
-      .catch((e) => {
-        c.close();
-        throw friendly(e, def);
-      })
-      .finally(() => {
-        connecting = undefined;
+    connecting = (async () => {
+      const pass = await password();
+      if (client?.usable && clientPass === pass) return client;
+      client?.close();
+      client = undefined;
+      // Don't retry a password the server already refused: mail providers lock out repeated bad sign-ins.
+      if (refused?.pass === pass) throw refused.error;
+      const { imap: server } = servers();
+      const c = new ImapFlow({
+        host: server.host,
+        port: server.port,
+        secure: server.port === 993,
+        auth: { user: def.email, pass },
+        logger: false,
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 120_000,
       });
+      c.on('error', (e: Error) => ctx.log(`${def.id}: ${e.message}`));
+      c.on('close', () => {
+        if (client === c) client = undefined;
+      });
+      try {
+        await c.connect();
+      } catch (e) {
+        c.close();
+        const error = friendly(e, def);
+        if ((e as { authenticationFailed?: boolean }).authenticationFailed) refused = { pass, error };
+        throw error;
+      }
+      client = c;
+      clientPass = pass;
+      refused = undefined;
+      return c;
+    })().finally(() => {
+      connecting = undefined;
+    });
     return connecting;
   }
 
