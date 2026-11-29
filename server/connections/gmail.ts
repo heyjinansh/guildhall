@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Connection } from '../../src/core/connections';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
+import { OutgoingEmail, safeHeaders, stripHtml, truncate } from './mail';
 import { argStr, CallResult, ConnError, ConnStatus, ConnTool, Driver, DriverContext, str } from './types';
 
 type GmailDef = Extract<Connection, { kind: 'gmail' }>;
@@ -123,35 +124,16 @@ export class GoogleSignIn {
 
 // ---------------------------------------------------------------- MIME helpers
 
-const clean = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
 const encodeHeader = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
-const addresses = (s: string) =>
-  clean(s)
-    .split(/[,;]/)
-    .map((a) => a.trim())
-    .filter(Boolean);
-
-export interface OutgoingEmail {
-  to: string;
-  cc?: string;
-  subject: string;
-  body: string;
-  inReplyTo?: string;
-  references?: string;
-}
 
 /** An RFC 2822 message, base64url-encoded as the Gmail API wants it. Header values are stripped of line breaks. */
 export function buildRaw(m: OutgoingEmail): string {
-  const to = addresses(m.to);
-  if (!to.length) throw new ConnError('to is required');
-  for (const a of [...to, ...addresses(m.cc ?? '')]) {
-    if (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$|<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$/.test(a)) throw new ConnError(`not an email address: ${a}`);
-  }
+  const h = safeHeaders(m);
   const headers = [
-    `To: ${to.join(', ')}`,
-    ...(m.cc ? [`Cc: ${addresses(m.cc).join(', ')}`] : []),
-    `Subject: ${encodeHeader(clean(m.subject))}`,
-    ...(m.inReplyTo ? [`In-Reply-To: ${clean(m.inReplyTo)}`, `References: ${clean(m.references || m.inReplyTo)}`] : []),
+    `To: ${h.to.join(', ')}`,
+    ...(h.cc.length ? [`Cc: ${h.cc.join(', ')}`] : []),
+    `Subject: ${encodeHeader(h.subject)}`,
+    ...(h.inReplyTo ? [`In-Reply-To: ${h.inReplyTo}`, `References: ${h.references}`] : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
@@ -168,20 +150,6 @@ interface Part {
 }
 
 const decode = (d?: string) => (d ? Buffer.from(d, 'base64url').toString('utf8') : '');
-const stripHtml = (h: string) =>
-  h
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
 /** The readable text of a message: text/plain if there is one, else the HTML with tags removed. */
 export function bodyText(p: Part): string {
   const find = (x: Part, type: string): string | undefined => {
@@ -195,7 +163,6 @@ export function bodyText(p: Part): string {
 }
 
 const header = (p: Part, name: string) => p.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
-const MAX_BODY = 20_000;
 
 // ---------------------------------------------------------------- driver
 
@@ -251,7 +218,7 @@ export function gmailDriver(ctx: DriverContext<GmailDef>): Driver {
     return {
       ...summary({ ...m.payload, id: m.id, threadId: m.threadId, snippet: m.snippet, labelIds: m.labelIds }),
       cc: header(m.payload, 'Cc'),
-      body: text.length > MAX_BODY ? `${text.slice(0, MAX_BODY)}\n…(truncated)` : text,
+      body: truncate(text),
     };
   };
 
