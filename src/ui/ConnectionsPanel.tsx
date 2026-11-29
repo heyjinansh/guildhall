@@ -1,5 +1,5 @@
 /**
- * Connections: your outside accounts (Gmail inboxes, Telegram bots, your own
+ * Connections: your outside accounts (Gmail inboxes, Google Drives, Telegram bots, your own
  * MCP plugins) and exactly which agents may use each one.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -27,6 +27,8 @@ interface Data {
   google: { configured: boolean };
   secretsIn: string;
 }
+
+const isGoogle = (k?: ConnectionKind) => k === 'gmail' || k === 'gdrive';
 
 const WRITE_LABELS: Record<WritePolicy, string> = {
   off: 'Read only',
@@ -127,7 +129,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                         <div className={`small ${c.status.ok ? 'ok' : 'warn'}`}>{c.status.message}</div>
                       </div>
                       <div className="row-gap">
-                        {c.kind === 'gmail' && (
+                        {isGoogle(c.kind) && (
                           <button
                             className={c.status.needsSignIn ? 'primary-sm' : ''}
                             disabled={!data.google.configured}
@@ -157,6 +159,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
               {data && !data.connections.length && <p>No connections yet. Add your first inbox or bot below.</p>}
               <div className="row-gap" style={{ marginTop: 12 }}>
                 <button className="primary-sm" onClick={() => setEditing({ kind: 'gmail' })}>＋ Gmail</button>
+                <button onClick={() => setEditing({ kind: 'gdrive' })}>＋ Google Drive</button>
                 <button onClick={() => setEditing({ kind: 'telegram' })}>＋ Telegram bot</button>
                 <button onClick={() => setEditing({ kind: 'mcp' })}>＋ Plugin (MCP server)</button>
                 <span className="spacer" />
@@ -164,7 +167,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
                   Google sign-in {data?.google.configured ? '✓' : '(not set up)'}
                 </button>
               </div>
-              {(showGoogle || (data && !data.google.configured && data.connections.some((c) => c.kind === 'gmail'))) && (
+              {(showGoogle || (data && !data.google.configured && data.connections.some((c) => isGoogle(c.kind)))) && (
                 <GoogleSetup configured={!!data?.google.configured} onSaved={load} />
               )}
             </>
@@ -181,7 +184,7 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
   const save = async () => {
     try {
       await api('/api/connections/google-client', { method: 'PUT', body: JSON.stringify({ json }) });
-      setMsg({ ok: true, text: 'Saved. Now press “Sign in with Google” on each Gmail connection.' });
+      setMsg({ ok: true, text: 'Saved. Now press “Sign in with Google” on each Gmail and Drive connection.' });
       setJson('');
       onSaved();
     } catch (e) {
@@ -192,18 +195,19 @@ function GoogleSetup({ configured, onSaved }: { configured: boolean; onSaved: ()
     <div className="conn-setup">
       <h3>Google sign-in {configured && <span className="ok small">✓ set up</span>}</h3>
       <p className="small muted">
-        One-time, about 5 minutes. Google requires your own sign-in app so your mail goes straight from Google to your Mac.
+        One-time, about 5 minutes. Google requires your own sign-in app so your mail and files go straight from Google to your Mac.
       </p>
       <ol className="small">
         <li>
           Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud Console</a> and create a project (any name, e.g. “Guildhall”).
         </li>
         <li>
-          <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noreferrer">Enable the Gmail API</a> for it.
+          Enable the APIs you’ll use: <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noreferrer">Gmail API</a> for inboxes,{' '}
+          <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> for Drive.
         </li>
         <li>
           <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noreferrer">Set up the consent screen</a>: External, your own email as support and
-          developer contact. Under <em>Audience</em>, add each Gmail address you’ll connect as a test user, then press <strong>Publish app</strong> (otherwise Google signs you out
+          developer contact. Under <em>Audience</em>, add each Google address you’ll connect as a test user, then press <strong>Publish app</strong> (otherwise Google signs you out
           every 7 days; you’ll see an “unverified app” warning when signing in, which is expected for your own app).
         </li>
         <li>
@@ -309,7 +313,7 @@ function ConnectionForm({
       <div className="row">
         <label className="field">
           <span>Name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'gmail' ? 'Personal Gmail' : kind === 'gdrive' ? 'Personal Drive' : kind === 'telegram' ? 'My phone' : 'Drive plugin'} />
         </label>
         <label className="field">
           <span>Id {isNew ? '' : '(fixed)'}</span>
@@ -318,6 +322,12 @@ function ConnectionForm({
       </div>
 
       {kind === 'gmail' && <p className="small muted">After saving, press “Sign in with Google” and pick the account. Add one Gmail connection per inbox.</p>}
+      {kind === 'gdrive' && (
+        <p className="small muted">
+          After saving, press “Sign in with Google” and pick the account. Add one Drive connection per Google account. Agents can search and read
+          everything in it; if you allow writing, they can only create new Docs, never change or delete your existing files.
+        </p>
+      )}
 
       {kind === 'telegram' && (
         <>
@@ -396,7 +406,9 @@ function ConnectionForm({
             <option key={w} value={w}>{WRITE_LABELS[w]}</option>
           ))}
         </select>
-        {kind === 'gmail' && write !== 'off' && initial.permissions?.write === 'off' && <small>You’ll need to sign in again to allow drafts and sending.</small>}
+        {isGoogle(kind) && write !== 'off' && initial.permissions?.write === 'off' && (
+          <small>You’ll need to sign in again to allow {kind === 'gmail' ? 'drafts and sending' : 'creating Docs'}.</small>
+        )}
       </label>
 
       <div className="field">
