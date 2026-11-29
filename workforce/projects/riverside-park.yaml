@@ -1,0 +1,26 @@
+# Reuses the same specialists as Harbor Bridge — they're clones of one template.
+id: riverside-park
+name: Riverside Park
+summary: Renovating a 12-acre riverside park with new boardwalks and a community fundraising drive.
+status: active
+color: "#7aa2ff"
+spec: |
+  Boardwalk replacement, playground, native planting. $6M budget, 50% from grants.
+generalist:
+  name: Park Lead
+  emoji: 🌳
+  goals: [Secure grant funding, Finish boardwalk before summer]
+team:
+  - template: structural-engineer
+    as: engineer
+  - template: financier
+    as: finance
+  - template: drafter
+    variant: work
+    as: grant-writer
+    name: Grant Writer
+channels:
+  - { from: generalist, to: engineer, carries: context }
+  - { from: engineer, to: finance, carries: costs }
+  - { from: finance, to: grant-writer, carries: priorities }
+  - { from: generalist, to: grant-writer, carries: context }

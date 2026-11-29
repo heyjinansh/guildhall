@@ -1,0 +1,9 @@
+node_modules
+dist
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+# Per-user agent memory/learnings produced at runtime (keep templates in git)
+.guildhall/

@@ -1,0 +1,17 @@
+# Not every project is work: the same drafter, a different voice.
+id: personal
+name: Personal Life
+summary: Keeping up with friends and family — invitations, thank-yous, catch-ups.
+status: active
+color: "#ff8fb1"
+generalist:
+  name: Chief of Staff
+  emoji: 🗂️
+  goals: [Never miss a birthday, Reply to personal messages within a day]
+team:
+  - template: drafter
+    variant: personal
+    as: drafter
+channels:
+  - { from: generalist, to: drafter, carries: priorities }
+  - { from: drafter, to: generalist, carries: reports }

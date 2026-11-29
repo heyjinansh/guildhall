@@ -1,0 +1,41 @@
+id: harbor-bridge
+name: Harbor Bridge
+summary: A 420 m cable-stayed pedestrian & cycle bridge across the harbor, with a public launch campaign.
+status: active
+color: "#3dd6a3"
+spec: |
+  ## Scope
+  - 420 m cable-stayed span, pedestrian + cycle only
+  - 100-year design life, seismic zone 3
+  ## Constraints
+  - Total budget: $48M (design + build + launch)
+  - Navigation clearance: 32 m
+generalist:
+  name: Bridge Lead
+  emoji: 🌉
+  instructions: You own the whole picture of this bridge. Keep every specialist aligned with the spec.
+  knowledge: [docs/harbor-bridge/site-survey.md, docs/harbor-bridge/stakeholders.md]
+  goals:
+    - Approved design within the $48M envelope
+    - Strong public awareness before opening
+team:
+  - template: structural-engineer
+    as: engineer
+  - template: financier
+    as: finance
+  - template: marketer
+    as: marketing
+  - template: drafter
+    variant: work
+    as: comms
+channels:
+  - { from: generalist, to: engineer, carries: context }
+  - { from: engineer, to: generalist, carries: reports }
+  - { from: engineer.cost-estimator, to: finance, carries: costs, note: Design + build estimate }
+  - { from: generalist, to: finance, carries: context }
+  - { from: finance, to: generalist, carries: reports }
+  - { from: finance, to: marketing, carries: budget }
+  - { from: marketing, to: finance, carries: costs }
+  - { from: generalist, to: marketing, carries: priorities }
+  - { from: generalist, to: comms, carries: updates }
+  - { from: comms, to: marketing, carries: updates }
