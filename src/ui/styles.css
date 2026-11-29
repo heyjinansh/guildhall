@@ -150,3 +150,21 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: v
 .tour-card p { margin: 0 0 12px; color: #c9cfe6; }
 .tour-actions { display: flex; justify-content: space-between; }
 @media (max-width: 900px) { .region:first-child { display: none; } }
+
+/* AI tools / providers */
+.provider-list { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.provider { display: flex; gap: 12px; align-items: center; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+.provider.installed { border-color: #2c5a4c; }
+.provider.off { opacity: 0.5; }
+.provider-rank { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); font-weight: 700; color: var(--accent); flex: none; }
+.provider-main { flex: 1; min-width: 0; }
+.provider-name { font-weight: 600; }
+.provider-state { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.provider-state.ok { color: var(--ok); }
+.small { font-size: 12px; }
+.provider-controls { display: flex; align-items: center; gap: 4px; flex: none; }
+.provider-controls button { padding: 4px 8px; }
+.switch { display: flex; align-items: center; gap: 4px; font-size: 12px; margin-right: 6px; }
+.providers-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.row-gap { display: flex; gap: 8px; }
+.warn { color: var(--warn); }

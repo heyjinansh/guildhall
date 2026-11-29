@@ -7,6 +7,7 @@ import { dispatch, resetLive } from '../state/store';
 import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
 import { Inspector } from './Inspector';
+import { ProvidersEditor } from './ProvidersEditor';
 import { DEMO_TOUR, TourCard } from './Tour';
 import { ProjectView } from './ProjectView';
 import { WorldView } from './WorldView';
@@ -42,6 +43,7 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [showProviders, setShowProviders] = useState(false);
   // Auto-start the tour the first time someone lands in the demo.
   const [tour, setTour] = useState<number | null>(() => (mode === 'demo' && !tourSeen() ? 0 : null));
 
@@ -107,6 +109,7 @@ export function App() {
           )}
         </nav>
         <div className="spacer" />
+        {mode === 'mine' && <button onClick={() => setShowProviders(true)}>⚡ AI tools</button>}
         {mode === 'mine' && <button onClick={() => setCreating(true)}>＋ Create</button>}
         <span className="muted">Runtime: {runtime.name}</span>
         <button onClick={() => setRunning((r) => !r)}>{running ? '⏸ Pause' : '▶ Run'}</button>
@@ -158,6 +161,19 @@ export function App() {
             setMode('mine');
           }}
         />
+      )}
+      {showProviders && (
+        <div className="modal-backdrop" onClick={() => setShowProviders(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="AI tools">
+            <header>
+              <strong>AI tools</strong>
+              <button className="ghost" onClick={() => setShowProviders(false)} aria-label="Close">✕</button>
+            </header>
+            <div className="modal-body">
+              <ProvidersEditor />
+            </div>
+          </div>
+        </div>
       )}
       {creating && <CreatePanel workforce={workforce} onClose={() => setCreating(false)} />}
     </div>
