@@ -98,12 +98,13 @@ export function dispatch(e: RuntimeEvent) {
           ? `Using ${name}`
           : e.change === 'limited'
             ? `${name} is out of usage${e.until ? ` until ${new Date(e.until).toLocaleTimeString()}` : ''}; switching to the next tool`
-            : `${name} is unavailable (not signed in?); trying the next tool`;
+            : `${name} couldn't be used (not signed in?); trying the next tool`;
+      const detail = e.change !== 'using' && e.message ? ` — "${e.message.trim().slice(-200)}"` : '';
       state = {
         ...state,
         log,
         agents: e.change === 'using' ? { ...state.agents, [key]: { ...(state.agents[key] ?? { status: 'working', updatedAt: e.at }), provider: e.provider } } : state.agents,
-        transcripts: appendEntry(e.projectId, e.agentId, { at: e.at, role: 'system', text, provider: e.provider }),
+        transcripts: appendEntry(e.projectId, e.agentId, { at: e.at, role: 'system', text: text + detail, provider: e.provider }),
       };
       break;
     }

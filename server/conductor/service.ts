@@ -12,8 +12,10 @@ import { HttpError } from '../http';
 import { loadWorkforceFromDisk } from '../workforceFiles';
 import { randomBytes } from 'node:crypto';
 import type { Identity } from './actions';
-import type { McpLaunch, Router } from './router';
+import { explainAttempts, type McpLaunch, type Router } from './router';
 import { agentInstructions, ensureVault } from './vault';
+
+const PROVIDER_NAMES = Object.fromEntries(Object.values(PROVIDERS).map((p) => [p.id, p.name])) as Record<ProviderId, string>;
 
 export interface TaskInput {
   projectId: string;
@@ -88,7 +90,7 @@ export class ConductorService {
       }
     }
     if (result.status === 'error') throw new HttpError(502, result.message);
-    throw new HttpError(503, result.tried.length ? 'All your AI tools are out of usage right now.' : 'No AI tools are available. Set one up under AI tools.');
+    throw new HttpError(503, `None of your AI tools could run the Chief of Staff:\n${explainAttempts(result.attempts, PROVIDER_NAMES)}`);
   }
 
   /** Start a task; returns once it has been accepted. Progress arrives as events. */
@@ -142,10 +144,7 @@ export class ConductorService {
           this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Task failed' });
         } else {
-          const when = result.nextAvailableAt ? ` Next tool frees up at ${new Date(result.nextAvailableAt).toLocaleTimeString()}.` : '';
-          const text = result.tried.length
-            ? `All your AI tools are out of usage or unavailable.${when}`
-            : 'No AI tools are available. Install one and enable it under AI tools.';
+          const text = `None of your AI tools could run this task:\n${explainAttempts(result.attempts, PROVIDER_NAMES)}`;
           this.emit({ type: 'result', at, ...ids, ok: false, text });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Waiting for an AI tool' });
         }

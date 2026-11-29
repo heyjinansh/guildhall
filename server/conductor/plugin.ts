@@ -18,7 +18,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, sendError, sendJson } from '../http';
 import { readWorkforceFiles } from '../workforceFiles';
-import { createAdapters } from './adapters';
+import { CLI_SPECS, cliAdapter, createAdapters } from './adapters';
+import { isLimitMessage, isUnavailableMessage, parseResetTime } from './limits';
+import { DEFAULT_COOLDOWN_MS } from './router';
+import { PROVIDER_IDS, ProviderId } from '../../src/core/providers';
 import { detectProviders, Exec, realExec } from './detect';
 import { Ledger } from './ledger';
 import { readPrefs, writePrefs } from './prefs';
@@ -47,9 +50,11 @@ export function conductorApi(): Plugin {
       const c = createConductor(root);
       const ledger = await Ledger.open(root);
       const installed = (await detectProviders()).filter((s) => s.installed).map((s) => s.id);
+      let router: Router;
       const approvals = await Approvals.open(root);
       const baseUrl = () => server.resolvedUrls?.local[0]?.replace(/\/$/, '') ?? `http://localhost:${server.config.server.port ?? 5173}`;
-      const service = new ConductorService(root, new Router(createAdapters(installed), ledger, () => readPrefs(root)), Date.now, {
+      router = new Router(createAdapters(installed), ledger, () => readPrefs(root));
+      const service = new ConductorService(root, router, Date.now, {
         command: process.execPath,
         args: [path.join(root, 'node_modules/tsx/dist/cli.mjs'), path.join(root, 'server/mcp/guildhall-mcp.ts')],
         url: baseUrl,
@@ -126,7 +131,39 @@ export function conductorApi(): Plugin {
 
       server.middlewares.use('/api/providers', async (req: IncomingMessage, res: ServerResponse, next) => {
         try {
-          if (req.method === 'GET' && (req.url === '/' || req.url === '')) return sendJson(res, 200, await c.getProviders());
+          if (req.method === 'GET' && (req.url === '/' || req.url === '')) {
+            const data = await c.getProviders();
+            // Pick up tools installed (or removed) since the server started.
+            router.setAdapters(createAdapters(data.providers.filter((p) => p.installed).map((p) => p.id)));
+            const usage = ledger.snapshot().providers;
+            return sendJson(res, 200, { ...data, usage });
+          }
+          const m = req.url?.match(/^\/([a-z-]+)\/(test|reset)$/);
+          if (req.method === 'POST' && m && (PROVIDER_IDS as readonly string[]).includes(m[1])) {
+            const id = m[1] as ProviderId;
+            if (m[2] === 'reset') {
+              ledger.reset(id);
+              return sendJson(res, 200, { ok: true });
+            }
+            // Test: run a tiny prompt through this one tool and report exactly what happened.
+            const cwd = path.join(root, '.guildhall', 'test');
+            fs.mkdirSync(cwd, { recursive: true });
+            const started = Date.now();
+            const r = await cliAdapter(CLI_SPECS[id], { timeoutMs: 120_000 }).run({ prompt: 'Reply with exactly one word: ready', cwd });
+            const ms = Date.now() - started;
+            if (r.kind === 'ok') {
+              ledger.record({ at: Date.now(), provider: id, outcome: 'ok', ms });
+              return sendJson(res, 200, { ok: true, verdict: 'working', output: r.output.slice(0, 500), ms });
+            }
+            const verdict = isLimitMessage(r.message) ? 'limited' : isUnavailableMessage(r.message) ? 'unavailable' : 'error';
+            if (verdict === 'limited') {
+              const until = parseResetTime(r.message, Date.now()) ?? Date.now() + DEFAULT_COOLDOWN_MS;
+              ledger.record({ at: Date.now(), provider: id, outcome: 'limited', ms }, { exhaustedUntil: until, message: r.message });
+            } else {
+              ledger.record({ at: Date.now(), provider: id, outcome: verdict, ms }, { message: r.message });
+            }
+            return sendJson(res, 200, { ok: false, verdict, message: r.message.slice(-1500), exitCode: r.exitCode ?? null, ms });
+          }
           if (req.method === 'PUT' && req.url === '/prefs') return sendJson(res, 200, await c.setPrefs(await readJson(req)));
           next();
         } catch (e) {

@@ -119,7 +119,7 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: v
 .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .team-picker { display: flex; flex-direction: column; gap: 6px; }
 .team-picker .row select { flex: 1; }
-.result { margin-top: 14px; padding: 10px; border-radius: 8px; font-size: 13px; }
+.result { margin-top: 14px; padding: 10px; border-radius: 8px; font-size: 13px; white-space: pre-line; }
 .result.ok { background: #12302a; color: var(--ok); }
 .result.err { background: #3a1820; color: #ffc2c2; }
 .result pre { white-space: pre-wrap; color: var(--text); }
@@ -236,3 +236,7 @@ button.attention { border-color: var(--accent); color: var(--accent); animation:
 .approval-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .approvals.decided li { font-size: 13px; }
 .ok { color: var(--ok); }
+.health { margin-top: 4px; }
+.health-test.ok { color: var(--ok); font-size: 12px; }
+.health-test.bad { color: #ffc2c2; font-size: 12px; }
+.tool-says { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 11px; color: var(--text); max-height: 140px; overflow: auto; margin: 4px 0 0; }

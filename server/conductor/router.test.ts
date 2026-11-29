@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ProviderPrefsSchema } from '../../src/core/providers';
 import { Ledger } from './ledger';
 import { isLimitMessage, parseResetTime } from './limits';
-import { AdapterResult, DEFAULT_COOLDOWN_MS, ProviderAdapter, Router, RouterEvent } from './router';
+import { AdapterResult, DEFAULT_COOLDOWN_MS, explainAttempts, ProviderAdapter, Router, RouterEvent } from './router';
 import type { ProviderId } from '../../src/core/providers';
 
 /** A fake provider that replays scripted results, so failover is testable without spending quota. */
@@ -127,6 +127,35 @@ describe('router', () => {
       [fake('claude-code', [fail('usage limit, resets in 3 hours')]), fake('codex', [fail('usage limit, try again in 1 hour')])],
       { order: ['claude-code', 'codex'] },
     );
-    expect(await router.route({ prompt: 'x' })).toEqual({ status: 'no-provider', tried: ['claude-code', 'codex'], nextAvailableAt: T0 + 3_600_000 });
+    expect(await router.route({ prompt: 'x' })).toMatchObject({ status: 'no-provider', tried: ['claude-code', 'codex'], nextAvailableAt: T0 + 3_600_000 });
+  });
+});
+
+describe('failure explanations', () => {
+  it('does not mistake an unrelated error that mentions authentication for a sign-in problem', async () => {
+    const msg = 'Planning the OAuth authentication flow for the login page...\nError: ENOENT: no such file or directory, open config.json';
+    const { router } = setup([fake('claude-code', [fail(msg)]), fake('codex', [ok()])]);
+    expect(await router.route({ prompt: 'x' })).toMatchObject({ status: 'error', provider: 'claude-code' });
+  });
+
+  it('ignores limit words early in long output, but catches them at the end', async () => {
+    const early = `The budget has a rate limit of $8k per month.\n${'x'.repeat(800)}\nError: exit code 2`;
+    const { router } = setup([fake('claude-code', [fail(early)]), fake('codex', [ok()])]);
+    expect((await router.route({ prompt: 'x' })).status).toBe('error');
+  });
+
+  it('records each attempt and explains them in plain language', async () => {
+    const { router } = setup(
+      [fake('claude-code', [fail('Error: Invalid API key · Please run /login')]), fake('codex', [fail('You have hit your usage limit. Try again in 2 hours.')])],
+      { order: ['claude-code', 'codex'] },
+    );
+    const r = await router.route({ prompt: 'x' });
+    expect(r.attempts.map((a) => a.outcome)).toEqual(['unavailable', 'limited']);
+    const text = explainAttempts(r.attempts, { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor', gemini: 'Gemini' });
+    expect(text).toMatch(/Claude Code: couldn't be used \(it may not be signed in\)\. It said: "Error: Invalid API key/);
+    expect(text).toMatch(/Codex: reported a usage limit/);
+    // a second run explains that Codex was skipped, and how to undo it
+    const r2 = await router.route({ prompt: 'y' });
+    expect(explainAttempts(r2.attempts, { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor', gemini: 'Gemini' })).toMatch(/Codex: skipped, marked out of usage[\s\S]*Reset/);
   });
 });

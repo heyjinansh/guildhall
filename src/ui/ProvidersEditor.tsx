@@ -3,7 +3,7 @@
  * order. Used in the "AI tools" panel and in first-run setup.
  */
 import { useEffect, useState } from 'react';
-import { fetchProviders, ProviderRow, savePrefs } from '../core/conductorClient';
+import { fetchProviders, ProviderRow, ProviderUsage, resetProvider, savePrefs, testProvider, TestResult } from '../core/conductorClient';
 import type { ProviderId, ProviderPrefs } from '../core/providers';
 
 interface Props {
@@ -18,6 +18,8 @@ export function ProvidersEditor({ onSaved, saveLabel = 'Save' }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [usage, setUsage] = useState<Partial<Record<ProviderId, ProviderUsage>>>({});
+  const [tests, setTests] = useState<Partial<Record<ProviderId, TestResult | 'running'>>>({});
 
   const load = () => {
     setLoading(true);
@@ -25,6 +27,7 @@ export function ProvidersEditor({ onSaved, saveLabel = 'Save' }: Props) {
       .then((d) => {
         setRows(d.providers);
         setPrefs(d.prefs);
+        setUsage(d.usage ?? {});
         setError(null);
       })
       .catch((e) => setError(e.message))
@@ -82,9 +85,28 @@ export function ProvidersEditor({ onSaved, saveLabel = 'Save' }: Props) {
                     Not installed. Install: <code>{r.install}</code>
                   </div>
                 )}
-                {r.installed && <div className="muted small">{r.signIn} if you haven’t already.</div>}
+                {r.installed && <ProviderHealth usage={usage[id]} test={tests[id]} signIn={r.signIn} onReset={async () => { await resetProvider(id); load(); }} />}
               </div>
               <div className="provider-controls">
+                {r.installed && (
+                  <button
+                    className="ghost"
+                    disabled={tests[id] === 'running'}
+                    onClick={async () => {
+                      setTests((t) => ({ ...t, [id]: 'running' }));
+                      try {
+                        const result = await testProvider(id);
+                        setTests((t) => ({ ...t, [id]: result }));
+                      } catch (e) {
+                        setTests((t) => ({ ...t, [id]: { ok: false, verdict: 'error', message: (e as Error).message, ms: 0 } }));
+                      }
+                      load();
+                    }}
+                    title="Send a one-word test prompt through this tool"
+                  >
+                    {tests[id] === 'running' ? 'Testing…' : 'Test'}
+                  </button>
+                )}
                 <label className="switch" title={off ? 'Disabled' : 'Enabled'}>
                   <input type="checkbox" checked={!off} onChange={() => toggle(id)} aria-label={`Use ${r.name}`} />
                   Use
@@ -121,6 +143,42 @@ export function ProvidersEditor({ onSaved, saveLabel = 'Save' }: Props) {
           </button>
         </span>
       </div>
+    </div>
+  );
+}
+
+const VERDICT: Record<TestResult['verdict'], string> = {
+  working: '✓ Working',
+  limited: '⏳ Reports a usage limit',
+  unavailable: '⚠ Can’t be used (sign-in problem?)',
+  error: '✗ Failed',
+};
+
+/** Live health for one tool: last test, out-of-usage window, last error, with the tool's own words. */
+function ProviderHealth({ usage, test, signIn, onReset }: { usage?: ProviderUsage; test?: TestResult | 'running'; signIn: string; onReset: () => void }) {
+  const exhausted = usage?.exhaustedUntil && usage.exhaustedUntil > Date.now();
+  return (
+    <div className="health">
+      {test && test !== 'running' && (
+        <div className={`health-test ${test.ok ? 'ok' : 'bad'}`}>
+          {VERDICT[test.verdict]} <span className="muted">({(test.ms / 1000).toFixed(1)}s)</span>
+          {test.ok ? test.output && <div className="muted small">Replied: “{test.output.slice(0, 80)}”</div> : <pre className="tool-says">{test.message}</pre>}
+          {!test.ok && test.verdict === 'unavailable' && <div className="muted small">{signIn}.</div>}
+        </div>
+      )}
+      {exhausted && (
+        <div className="small warn">
+          Marked out of usage until {new Date(usage!.exhaustedUntil!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.{' '}
+          <button className="linklike" onClick={onReset}>Reset</button> if that’s wrong.
+        </div>
+      )}
+      {!test && usage?.lastError && (
+        <details className="small">
+          <summary className="muted">Last problem: {usage.lastError.outcome} at {new Date(usage.lastError.at).toLocaleTimeString()}</summary>
+          <pre className="tool-says">{usage.lastError.message}</pre>
+        </details>
+      )}
+      {!test && !usage?.lastError && !exhausted && <div className="muted small">{signIn} if you haven’t already, then press Test.</div>}
     </div>
   );
 }

@@ -11,6 +11,8 @@ export interface ProviderUsage {
   /** While now < exhaustedUntil, the router skips this provider. */
   exhaustedUntil?: number;
   lastLimitMessage?: string;
+  /** The tool's message from its most recent failure of any kind. */
+  lastError?: { at: number; outcome: 'limited' | 'unavailable' | 'error'; message: string };
 }
 
 export interface RunRecord {
@@ -70,6 +72,7 @@ export class Ledger {
     } else if (r.outcome === 'error') {
       u.failures++;
     }
+    if (r.outcome !== 'ok' && extra.message) u.lastError = { at: r.at, outcome: r.outcome, message: extra.message.slice(-500) };
     this.data.recent = [r, ...this.data.recent].slice(0, MAX_RECENT);
     void this.save();
   }

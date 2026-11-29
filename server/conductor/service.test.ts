@@ -85,7 +85,7 @@ describe('conductor service', () => {
     const events: RuntimeEvent[] = [];
     svc.subscribe((e) => events.push(e));
     await (await svc.start({ projectId: 'home', agentId: 'generalist', prompt: 'x' })).done;
-    expect(events.find((e) => e.type === 'result')).toMatchObject({ ok: false, text: expect.stringMatching(/No AI tools are available/) });
+    expect(events.find((e) => e.type === 'result')).toMatchObject({ ok: false, text: expect.stringMatching(/No AI tools are enabled and installed/) });
   });
 });
 

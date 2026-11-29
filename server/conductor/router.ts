@@ -42,10 +42,24 @@ export type RouterEvent =
   | { type: 'unavailable'; provider: ProviderId; message: string; task: TaskRequest }
   | { type: 'output'; provider: ProviderId; chunk: string; task: TaskRequest };
 
+/** What happened with each provider a task tried, so failures can be explained precisely. */
+export interface Attempt {
+  provider: ProviderId;
+  outcome: 'ok' | 'limited' | 'unavailable' | 'error' | 'skipped-exhausted';
+  /** The tool's own message (tail), for failures. */
+  message?: string;
+  until?: number;
+}
+
 export type RouteResult =
-  | { status: 'ok'; provider: ProviderId; output: string; tried: ProviderId[] }
-  | { status: 'error'; provider: ProviderId; message: string; tried: ProviderId[] }
-  | { status: 'no-provider'; tried: ProviderId[]; nextAvailableAt?: number };
+  | { status: 'ok'; provider: ProviderId; output: string; tried: ProviderId[]; attempts: Attempt[] }
+  | { status: 'error'; provider: ProviderId; message: string; tried: ProviderId[]; attempts: Attempt[] }
+  | { status: 'no-provider'; tried: ProviderId[]; nextAvailableAt?: number; attempts: Attempt[] };
+
+const excerpt = (s: string) => {
+  const t = s.trim();
+  return t.length > 300 ? `…${t.slice(-300)}` : t;
+};
 
 /** If a limit message gives no reset time, wait this long before retrying. */
 export const DEFAULT_COOLDOWN_MS = 60 * 60 * 1000;
@@ -58,6 +72,11 @@ export class Router {
     private now: () => number = Date.now,
   ) {}
 
+  /** Replace the available adapters (e.g. after re-detecting installed CLIs). */
+  setAdapters(adapters: Partial<Record<ProviderId, ProviderAdapter>>) {
+    this.adapters = adapters;
+  }
+
   /** The order a task would try providers in right now (skipping disabled/missing). */
   async plan(task: Pick<TaskRequest, 'specialistId'>): Promise<ProviderId[]> {
     const prefs = await this.getPrefs();
@@ -67,10 +86,14 @@ export class Router {
 
   async route(task: TaskRequest, onEvent?: (e: RouterEvent) => void, signal?: AbortSignal): Promise<RouteResult> {
     const tried: ProviderId[] = [];
+    const attempts: Attempt[] = [];
     const order = await this.plan(task);
 
     for (const id of order) {
-      if (this.ledger.isExhausted(id, this.now())) continue;
+      if (this.ledger.isExhausted(id, this.now())) {
+        attempts.push({ provider: id, outcome: 'skipped-exhausted', until: this.ledger.get(id).exhaustedUntil, message: this.ledger.get(id).lastLimitMessage });
+        continue;
+      }
       const adapter = this.adapters[id]!;
       tried.push(id);
       onEvent?.({ type: 'attempt', provider: id, task });
@@ -80,25 +103,53 @@ export class Router {
 
       if (res.kind === 'ok') {
         this.ledger.record({ ...base, outcome: 'ok' });
-        return { status: 'ok', provider: id, output: res.output, tried };
+        attempts.push({ provider: id, outcome: 'ok' });
+        return { status: 'ok', provider: id, output: res.output, tried, attempts };
       }
       if (isLimitMessage(res.message)) {
         const until = parseResetTime(res.message, this.now()) ?? this.now() + DEFAULT_COOLDOWN_MS;
         this.ledger.record({ ...base, outcome: 'limited' }, { exhaustedUntil: until, message: res.message });
+        attempts.push({ provider: id, outcome: 'limited', until, message: excerpt(res.message) });
         onEvent?.({ type: 'limited', provider: id, until, message: res.message, task });
         continue; // fail over to the next provider
       }
       if (isUnavailableMessage(res.message)) {
-        this.ledger.record({ ...base, outcome: 'unavailable' });
+        this.ledger.record({ ...base, outcome: 'unavailable' }, { message: res.message });
+        attempts.push({ provider: id, outcome: 'unavailable', message: excerpt(res.message) });
         onEvent?.({ type: 'unavailable', provider: id, message: res.message, task });
         continue;
       }
       // A genuine task failure: another provider would likely fail the same way.
-      this.ledger.record({ ...base, outcome: 'error' });
-      return { status: 'error', provider: id, message: res.message, tried };
+      this.ledger.record({ ...base, outcome: 'error' }, { message: res.message });
+      attempts.push({ provider: id, outcome: 'error', message: excerpt(res.message) });
+      return { status: 'error', provider: id, message: res.message, tried, attempts };
     }
 
     const resets = order.map((id) => this.ledger.get(id).exhaustedUntil).filter((x): x is number => !!x && x > this.now());
-    return { status: 'no-provider', tried, nextAvailableAt: resets.length ? Math.min(...resets) : undefined };
+    return { status: 'no-provider', tried, nextAvailableAt: resets.length ? Math.min(...resets) : undefined, attempts };
   }
+}
+
+/** Plain-language explanation of why no provider could do the task, one line per tool. */
+export function explainAttempts(attempts: Attempt[], names: Record<ProviderId, string>): string {
+  if (!attempts.length) return 'No AI tools are enabled and installed. Open ⚡ AI tools to set one up.';
+  const time = (t?: number) => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'later');
+  const quote = (m?: string) => (m ? ` It said: "${m}"` : '');
+  return attempts
+    .map((a) => {
+      const n = names[a.provider];
+      switch (a.outcome) {
+        case 'limited':
+          return `${n}: reported a usage limit (until ${time(a.until)}).${quote(a.message)}`;
+        case 'skipped-exhausted':
+          return `${n}: skipped, marked out of usage until ${time(a.until)}. If that's wrong, press Reset in ⚡ AI tools.`;
+        case 'unavailable':
+          return `${n}: couldn't be used (it may not be signed in).${quote(a.message)}`;
+        case 'error':
+          return `${n}: failed.${quote(a.message)}`;
+        default:
+          return `${n}: worked.`;
+      }
+    })
+    .join('\n');
 }

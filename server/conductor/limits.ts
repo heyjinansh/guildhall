@@ -19,10 +19,26 @@ const LIMIT_PATTERNS = [
 ];
 
 /** Messages that mean the tool can't be used right now for reasons other than usage. */
-const UNAVAILABLE_PATTERNS = [/not (?:logged|signed) in/i, /please (?:log|sign) in/i, /unauthori[sz]ed/i, /\b401\b/, /authenticat/i];
+const UNAVAILABLE_PATTERNS = [
+  /not (?:logged|signed) in/i,
+  /please (?:log|sign) ?in/i,
+  /run [`'"]?\/?login/i,
+  /\bunauthori[sz]ed\b/i,
+  /\b401\b/,
+  /(?:authentication|auth) (?:failed|required|error)/i,
+  /not authenticated/i,
+  /invalid (?:api[- ]?key|credentials|token)/i,
+];
 
-export const isLimitMessage = (text: string) => LIMIT_PATTERNS.some((r) => r.test(text));
-export const isUnavailableMessage = (text: string) => UNAVAILABLE_PATTERNS.some((r) => r.test(text));
+/**
+ * Only the tail of a failure is checked: CLIs put their error last, and the
+ * earlier output can be the model's own text, which may mention limits or
+ * authentication without meaning it.
+ */
+const tailOf = (text: string) => text.slice(-600);
+
+export const isLimitMessage = (text: string) => LIMIT_PATTERNS.some((r) => r.test(tailOf(text)));
+export const isUnavailableMessage = (text: string) => UNAVAILABLE_PATTERNS.some((r) => r.test(tailOf(text)));
 
 /**
  * Parse when usage resets, relative to `now` (ms). Understands
