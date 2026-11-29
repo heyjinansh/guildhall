@@ -1,4 +1,4 @@
-# Getting started: run Guildhall and connect your email
+# Getting started: run Guildhall and connect your email and Drive
 
 ## 1. Run it
 
@@ -42,10 +42,22 @@ in the chats as cards with **Allow / Deny** buttons. Your browser's back and for
 
 **Gmail** (one connection per inbox)
 1. Once only: open **Google sign-in** in the Connections panel and follow the four steps (Google Cloud
-   project, enable the Gmail API, consent screen, Desktop OAuth client). Paste the JSON.
+   project, enable the Gmail API (and the Drive API if you'll connect Drive), consent screen, Desktop
+   OAuth client). Paste the JSON.
 2. **＋ Gmail**, name it, tick the agent that may use it, choose what happens when it wants to send
    (*Ask me* is the default), Save.
 3. **Sign in with Google** and pick the account. **Test** shows the tools it got.
+
+**Google Drive** (one connection per Google account)
+1. Uses the same Google sign-in as Gmail. If you set that up before adding Drive, also
+   [enable the Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+   in the same Google Cloud project.
+2. **＋ Google Drive**, name it, tick the agent that may use it, Save, then **Sign in with Google**.
+3. Agents can `search`, `read_file` (Docs and Slides as text, Sheets as CSV of the first sheet,
+   plain-text files; long files are cut short; PDFs and images can't be read) and `list_folder`.
+4. With writing on, they can also `create_doc`: a new Google Doc with a title and text. Guildhall only
+   asks Google for access to files it creates, so agents can never edit, share or delete your existing
+   files. Turning writing on later means signing in again.
 
 **Telegram: how results and approvals reach your phone**
 1. In Telegram, message **@BotFather**, send `/newbot`, copy the token.

@@ -14,7 +14,7 @@
  *   POST /api/connections        body: { connection, secrets } → create or update
  *   DELETE /api/connections/<id>
  *   POST /api/connections/<id>/test
- *   GET  /api/connections/<id>/signin   → Google sign-in for a Gmail connection
+ *   GET  /api/connections/<id>/signin   → Google sign-in for a Gmail or Drive connection
  *   PUT  /api/connections/google-client body: { json } or { clientId, clientSecret }
  *   GET  /api/schedules          → schedules with next run and last result
  *   POST /api/schedules          body: Schedule → create or update
@@ -268,7 +268,7 @@ export function conductorApi(): Plugin {
           if (m && req.method === 'POST' && m[2] === 'test') return sendJson(res, 200, await hub.test(m[1]));
           if (m && req.method === 'GET' && m[2] === 'signin') {
             const def = hub.get(m[1]);
-            if (def?.kind !== 'gmail') throw new HttpError(404, `${m[1]} is not a Gmail connection`);
+            if (def?.kind !== 'gmail' && def?.kind !== 'gdrive') throw new HttpError(404, `${m[1]} is not a Google connection`);
             const location = await hub.google.start(def, `http://${req.headers.host}/api/connections/oauth/callback`);
             res.statusCode = 302;
             res.setHeader('location', location);
