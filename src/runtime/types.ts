@@ -4,6 +4,7 @@
  * The UI only ever consumes RuntimeEvents. Ship a new adapter (Claude Agent
  * SDK, a remote orchestrator, a replay of logs…) by implementing AgentRuntime.
  */
+import type { ProviderId } from '../core/providers';
 import type { ChannelKind } from '../core/schema';
 import type { Workforce } from '../core/workforce';
 
@@ -32,7 +33,28 @@ export type RuntimeEvent =
       projectId: string;
       agentId: string;
       text: string;
-    };
+    }
+  | RunEvent;
+
+/** Events produced by real (non-simulated) runs. */
+export type RunEvent =
+  /** The user gave an agent a task. */
+  | { type: 'task'; at: number; projectId: string; agentId: string; prompt: string }
+  /** Which AI tool an agent is using, and why it changed. */
+  | {
+      type: 'provider';
+      at: number;
+      projectId: string;
+      agentId: string;
+      provider: ProviderId;
+      change: 'using' | 'limited' | 'unavailable';
+      until?: number;
+      message?: string;
+    }
+  /** Streaming output from the agent. */
+  | { type: 'output'; at: number; projectId: string; agentId: string; chunk: string }
+  /** The task finished. */
+  | { type: 'result'; at: number; projectId: string; agentId: string; ok: boolean; text: string; provider?: ProviderId };
 
 export type Listener = (e: RuntimeEvent) => void;
 

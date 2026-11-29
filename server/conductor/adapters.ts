@@ -40,7 +40,10 @@ const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
 const tail = (s: string, n = 2000) => (s.length > n ? `…${s.slice(-n)}` : s);
 
 export function cliAdapter(spec: CliSpec, opts: { timeoutMs?: number } = {}): ProviderAdapter {
-  const bin = spec.bin ?? PROVIDERS[spec.id].bin;
+  // GUILDHALL_BIN_<ID> (e.g. GUILDHALL_BIN_CLAUDE_CODE) points at a different binary,
+  // useful for testing the full flow with a fake CLI.
+  const envKey = `GUILDHALL_BIN_${spec.id.toUpperCase().replace(/-/g, '_')}`;
+  const bin = spec.bin ?? process.env[envKey] ?? PROVIDERS[spec.id].bin;
   return {
     id: spec.id,
     run(task, onOutput, signal) {

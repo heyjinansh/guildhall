@@ -1,15 +1,22 @@
 /**
  * The local conductor's HTTP API, mounted on the dev server.
  *
- *   GET /api/providers          → providers, what's installed, and your prefs
- *   PUT /api/providers/prefs    body: ProviderPrefs
+ *   GET  /api/providers          → providers, what's installed, and your prefs
+ *   PUT  /api/providers/prefs    body: ProviderPrefs
+ *   GET  /api/runtime/events     → Server-Sent Events stream of RuntimeEvents
+ *   POST /api/runtime/tasks      body: { projectId, agentId, prompt }
+ *   GET  /api/runtime/usage      → usage ledger
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { PROVIDERS } from '../../src/core/providers';
 import { readJson, sendError, sendJson } from '../http';
+import { createAdapters } from './adapters';
 import { detectProviders, Exec, realExec } from './detect';
+import { Ledger } from './ledger';
 import { readPrefs, writePrefs } from './prefs';
+import { Router } from './router';
+import { ConductorService, TaskInput } from './service';
 
 export function createConductor(root: string, exec: Exec = realExec) {
   return {
@@ -24,12 +31,41 @@ export function createConductor(root: string, exec: Exec = realExec) {
 export function conductorApi(): Plugin {
   return {
     name: 'guildhall-conductor',
-    configureServer(server) {
-      const c = createConductor(server.config.root);
+    async configureServer(server) {
+      const root = server.config.root;
+      const c = createConductor(root);
+      const ledger = await Ledger.open(root);
+      const installed = (await detectProviders()).filter((s) => s.installed).map((s) => s.id);
+      const service = new ConductorService(root, new Router(createAdapters(installed), ledger, () => readPrefs(root)));
+
       server.middlewares.use('/api/providers', async (req: IncomingMessage, res: ServerResponse, next) => {
         try {
           if (req.method === 'GET' && (req.url === '/' || req.url === '')) return sendJson(res, 200, await c.getProviders());
           if (req.method === 'PUT' && req.url === '/prefs') return sendJson(res, 200, await c.setPrefs(await readJson(req)));
+          next();
+        } catch (e) {
+          sendError(res, e);
+        }
+      });
+
+      server.middlewares.use('/api/runtime', async (req: IncomingMessage, res: ServerResponse, next) => {
+        try {
+          if (req.method === 'GET' && req.url === '/events') {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+            res.write(': connected\n\n');
+            const off = service.subscribe((e) => res.write(`data: ${JSON.stringify(e)}\n\n`));
+            const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+            req.on('close', () => {
+              off();
+              clearInterval(ping);
+            });
+            return;
+          }
+          if (req.method === 'POST' && req.url === '/tasks') {
+            await service.start((await readJson(req)) as TaskInput);
+            return sendJson(res, 202, { accepted: true });
+          }
+          if (req.method === 'GET' && req.url === '/usage') return sendJson(res, 200, ledger.snapshot());
           next();
         } catch (e) {
           sendError(res, e);

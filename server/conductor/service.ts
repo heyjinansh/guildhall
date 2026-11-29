@@ -1,0 +1,97 @@
+/**
+ * Runs agent tasks for real: resolves the agent from the user's workforce,
+ * prepares its project vault, routes the task through the user's AI tools,
+ * and broadcasts RuntimeEvents to every connected browser.
+ */
+import { PROVIDERS } from '../../src/core/providers';
+import type { RuntimeEvent } from '../../src/runtime/types';
+import { HttpError } from '../http';
+import { loadWorkforceFromDisk } from '../workforceFiles';
+import type { Router } from './router';
+import { agentInstructions, ensureVault } from './vault';
+
+export interface TaskInput {
+  projectId: string;
+  agentId: string;
+  prompt: string;
+}
+
+export class ConductorService {
+  private listeners = new Set<(e: RuntimeEvent) => void>();
+  private busy = new Set<string>();
+
+  constructor(
+    private root: string,
+    private router: Router,
+    private now: () => number = Date.now,
+  ) {}
+
+  subscribe(fn: (e: RuntimeEvent) => void) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit(e: RuntimeEvent) {
+    for (const l of this.listeners) l(e);
+  }
+
+  /** Start a task; returns once it has been accepted. Progress arrives as events. */
+  async start(input: TaskInput): Promise<{ accepted: true; done: Promise<void> }> {
+    const prompt = input.prompt?.trim();
+    if (!prompt) throw new HttpError(400, 'prompt is required');
+    const wf = loadWorkforceFromDisk(this.root);
+    const project = wf.projects.find((p) => p.def.id === input.projectId);
+    const agent = project?.agents.find((a) => a.id === input.agentId);
+    if (!project || !agent) throw new HttpError(404, `unknown agent ${input.projectId}/${input.agentId}`);
+    const key = `${project.def.id}/${agent.id}`;
+    if (this.busy.has(key)) throw new HttpError(409, `${agent.name} is already working on a task`);
+    this.busy.add(key);
+
+    const ids = { projectId: project.def.id, agentId: agent.id };
+    this.emit({ type: 'task', at: this.now(), ...ids, prompt });
+    this.emit({ type: 'status', at: this.now(), ...ids, status: 'thinking', activity: 'Picking an AI tool' });
+
+    const done = (async () => {
+      try {
+        const cwd = await ensureVault(this.root, project);
+        const result = await this.router.route(
+          { prompt, cwd, ...ids, specialistId: agent.templateId ?? undefined, instructions: agentInstructions(project, agent) },
+          (e) => {
+            const at = this.now();
+            if (e.type === 'attempt') {
+              this.emit({ type: 'provider', at, ...ids, provider: e.provider, change: 'using' });
+              this.emit({ type: 'status', at, ...ids, status: 'working', activity: `Working on ${PROVIDERS[e.provider].name}` });
+            } else if (e.type === 'limited') {
+              this.emit({ type: 'provider', at, ...ids, provider: e.provider, change: 'limited', until: e.until, message: e.message });
+            } else if (e.type === 'unavailable') {
+              this.emit({ type: 'provider', at, ...ids, provider: e.provider, change: 'unavailable', message: e.message });
+            } else if (e.type === 'output') {
+              this.emit({ type: 'output', at, ...ids, chunk: e.chunk });
+            }
+          },
+        );
+        const at = this.now();
+        if (result.status === 'ok') {
+          this.emit({ type: 'result', at, ...ids, ok: true, text: result.output, provider: result.provider });
+          this.emit({ type: 'status', at, ...ids, status: 'idle' });
+        } else if (result.status === 'error') {
+          this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
+          this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Task failed' });
+        } else {
+          const when = result.nextAvailableAt ? ` Next tool frees up at ${new Date(result.nextAvailableAt).toLocaleTimeString()}.` : '';
+          const text = result.tried.length
+            ? `All your AI tools are out of usage or unavailable.${when}`
+            : 'No AI tools are available. Install one and enable it under AI tools.';
+          this.emit({ type: 'result', at, ...ids, ok: false, text });
+          this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Waiting for an AI tool' });
+        }
+      } catch (e) {
+        this.emit({ type: 'result', at: this.now(), ...ids, ok: false, text: (e as Error).message });
+        this.emit({ type: 'status', at: this.now(), ...ids, status: 'blocked', activity: 'Task failed' });
+      } finally {
+        this.busy.delete(key);
+      }
+    })();
+    return { accepted: true, done };
+  }
+}
