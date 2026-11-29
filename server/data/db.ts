@@ -12,6 +12,7 @@
  * covers messages, tasks, contacts and notes. Uses Node's built-in SQLite.
  */
 import { randomUUID } from 'node:crypto';
+import type { Step } from '../../src/runtime/types';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -103,6 +104,7 @@ export interface Message {
   kind: MessageKind;
   text: string;
   approvalId?: string;
+  steps?: Step[];
 }
 
 export interface Task {
@@ -167,6 +169,7 @@ const toMessage = (r: Row): Message => ({
   kind: r.kind as MessageKind,
   text: r.text as string,
   ...(r.approval_id ? { approvalId: r.approval_id as string } : {}),
+  ...(r.meta ? (JSON.parse(r.meta as string) as { steps?: Step[] }) : {}),
 });
 const toTask = (r: Row): Task => ({
   id: r.id as string,
@@ -262,8 +265,8 @@ export class GuildDb {
   addMessage(m: Omit<Message, 'id' | 'at'> & { at?: number }): Message {
     const msg: Message = { ...m, id: randomUUID(), at: m.at ?? this.now() };
     this.db
-      .prepare('INSERT INTO messages (id, thread, project_id, at, sender, recipients, kind, text, approval_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(msg.id, msg.thread, msg.projectId, msg.at, msg.from, JSON.stringify(msg.to), msg.kind, msg.text, msg.approvalId ?? null);
+      .prepare('INSERT INTO messages (id, thread, project_id, at, sender, recipients, kind, text, approval_id, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(msg.id, msg.thread, msg.projectId, msg.at, msg.from, JSON.stringify(msg.to), msg.kind, msg.text, msg.approvalId ?? null, msg.steps?.length ? JSON.stringify({ steps: msg.steps }) : null);
     this.index('message', msg.id, msg.projectId, msg.from, msg.text);
     for (const l of this.listeners) l(msg);
     return msg;

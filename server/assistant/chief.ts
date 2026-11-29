@@ -217,20 +217,24 @@ export class ChiefOfStaff {
     await fs.mkdir(cwd, { recursive: true });
     const tools = this.d.mcp(CHIEF_ID);
     try {
-      const r = await router.route({
-        prompt: `Conversation so far (the last message is the user's newest):\n\n${history}\n\n---\n\nReply to the user's newest message. Use your tools to do what they ask.`,
-        cwd,
-        agentId: 'chief-of-staff',
-        instructions: CHIEF_INSTRUCTIONS,
-        mcp: tools.launch,
-      });
+      const r = await router.route(
+        {
+          prompt: `Conversation so far (the last message is the user's newest):\n\n${history}\n\n---\n\nReply to the user's newest message. Use your tools to do what they ask.`,
+          cwd,
+          agentId: 'chief-of-staff',
+          instructions: CHIEF_INSTRUCTIONS,
+          mcp: tools.launch,
+        },
+        // Show the process live: thinking, each tool call and its result.
+        (e) => e.type === 'step' && this.d.broadcast({ type: 'step', at: Date.now(), ...CHIEF_ID, update: e.update }),
+      );
       const text =
         r.status === 'ok'
           ? r.output.trim()
           : r.status === 'error'
             ? `I couldn't finish that: ${r.message}`
             : `None of your AI tools could run me right now:\n${explainAttempts(r.attempts, Object.fromEntries(Object.values(PROVIDERS).map((p) => [p.id, p.name])) as never)}`;
-      db.addMessage({ thread: HALL, projectId: null, from: 'chief-of-staff', to: ['user'], kind: r.status === 'ok' ? 'result' : 'error', text: text || '(done)' });
+      db.addMessage({ thread: HALL, projectId: null, from: 'chief-of-staff', to: ['user'], kind: r.status === 'ok' ? 'result' : 'error', text: text || '(done)', steps: r.status === 'ok' ? r.steps : undefined });
     } catch (e) {
       db.addMessage({ thread: HALL, projectId: null, from: 'chief-of-staff', to: ['user'], kind: 'error', text: (e as Error).message });
     } finally {

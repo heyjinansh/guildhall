@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildPlannerPrompt, CHIEF_OF_STAFF, parsePlan, Plan, toCatalog } from '../../src/core/planner';
 import { PROVIDERS, ProviderId } from '../../src/core/providers';
-import type { RuntimeEvent } from '../../src/runtime/types';
+import type { RuntimeEvent, Step } from '../../src/runtime/types';
 import { HttpError } from '../http';
 import { loadWorkforceFromDisk } from '../workforceFiles';
 import { randomBytes } from 'node:crypto';
@@ -31,7 +31,7 @@ export interface TaskInput {
 
 /** Where conversations are kept (the database). */
 export interface ThreadStore {
-  addMessage(m: { thread: string; projectId: string | null; from: string; to: string[]; kind: 'message' | 'task' | 'result' | 'error'; text: string }): unknown;
+  addMessage(m: { thread: string; projectId: string | null; from: string; to: string[]; kind: 'message' | 'task' | 'result' | 'error'; text: string; steps?: Step[] }): unknown;
   thread(thread: string, limit?: number): { from: string; text: string; kind: string }[];
 }
 
@@ -159,7 +159,8 @@ export class ConductorService {
       : from === 'user'
         ? prompt
         : `From ${nameOf(from)}:\n\n${prompt}`;
-    const reply = (ok: boolean, text: string) => this.threads?.addMessage({ thread, projectId: project.def.id, from: key, to: [from], kind: ok ? 'result' : 'error', text });
+    const reply = (ok: boolean, text: string, steps?: Step[]) =>
+      this.threads?.addMessage({ thread, projectId: project.def.id, from: key, to: [from], kind: ok ? 'result' : 'error', text, steps });
     this.emit({ type: 'task', at: this.now(), ...ids, prompt });
     this.emit({ type: 'status', at: this.now(), ...ids, status: 'thinking', activity: 'Picking an AI tool' });
 
@@ -187,6 +188,10 @@ export class ConductorService {
               this.emit({ type: 'provider', at, ...ids, provider: e.provider, change: 'unavailable', message: e.message });
             } else if (e.type === 'output') {
               this.emit({ type: 'output', at, ...ids, chunk: e.chunk });
+            } else if (e.type === 'step') {
+              this.emit({ type: 'step', at, ...ids, update: e.update });
+              const st = e.update.step;
+              if (st.kind === 'tool' && st.title) this.emit({ type: 'status', at, ...ids, status: 'working', activity: `Using ${st.title}` });
             }
           },
         );
@@ -194,7 +199,7 @@ export class ConductorService {
         if (result.status === 'ok') {
           this.emit({ type: 'result', at, ...ids, ok: true, text: result.output, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'idle' });
-          reply(true, result.output);
+          reply(true, result.output, result.steps);
           return { ok: true, text: result.output };
         } else if (result.status === 'error') {
           this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
