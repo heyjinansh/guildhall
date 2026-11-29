@@ -43,8 +43,8 @@ export function canRead(wf: Workforce, from: string, target: string, grants: Gra
 
 /** A standing permission the user granted ("always allow"). */
 export interface Grant {
-  kind: 'read' | 'capability';
-  /** Project asking. */
+  kind: 'read' | 'capability' | 'tool';
+  /** Project asking (for tool grants: "project/agent"). */
   from: string;
   /** Project whose vault (read) or capability owner (capability) is being used. */
   target: string;

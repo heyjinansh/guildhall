@@ -11,7 +11,11 @@ export type ApprovalKind =
   /** Read another project's vault (different project tree). */
   | 'read'
   /** Create a brand-new kind of specialist (not in your workforce or the library). */
-  | 'new-specialist';
+  | 'new-specialist'
+  /** Use a connection to send or change something (an email, a message…). */
+  | 'action'
+  /** Someone new messaged one of your Telegram bots. */
+  | 'pair';
 
 export type Decision = 'once' | 'always' | 'deny';
 
@@ -28,6 +32,10 @@ export interface ApprovalRequest {
   summary: string;
   /** Why the agent says it needs this. */
   reason?: string;
+  /** Everything to look at before deciding (e.g. the full email). */
+  details?: string;
+  /** What happened when it was carried out. */
+  result?: string;
   /** Data needed to carry out the request once approved. */
   payload?: unknown;
   status: 'pending' | 'approved' | 'denied';
@@ -93,6 +101,10 @@ export class Approvals {
     if (req.kind === 'read' && decision !== 'deny' && req.target) {
       this.data.grants.push({ kind: 'read', from: req.projectId, target: req.target, grantedAt: req.decidedAt, once: decision === 'once' });
     }
+    // "Always" for an action: this agent may use this tool on this connection without asking again.
+    if (req.kind === 'action' && decision === 'always' && req.target) {
+      this.data.grants.push({ kind: 'tool', from: `${req.projectId}/${req.agentId}`, target: req.target, grantedAt: req.decidedAt });
+    }
     this.changed(req);
     return req;
   }
@@ -106,6 +118,23 @@ export class Approvals {
       void this.save();
     }
     return true;
+  }
+
+  /** Has this agent ("project/agent") been allowed to use this tool ("connection:tool") without asking? */
+  hasToolGrant(agent: string, target: string): boolean {
+    return this.data.grants.some((g) => g.kind === 'tool' && g.from === agent && g.target === target);
+  }
+
+  /** Record what happened when an approved request was carried out. */
+  setResult(id: string, result: string) {
+    const req = this.data.requests.find((r) => r.id === id);
+    if (!req) return;
+    req.result = result;
+    this.changed(req);
+  }
+
+  get(id: string) {
+    return this.data.requests.find((r) => r.id === id);
   }
 
   /** Remove a standing grant (the user changed their mind). */

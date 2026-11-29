@@ -23,6 +23,12 @@ export interface TaskInput {
   prompt: string;
 }
 
+/** How a task ended. */
+export interface TaskOutcome {
+  ok: boolean;
+  text: string;
+}
+
 export class ConductorService {
   private listeners = new Set<(e: RuntimeEvent) => void>();
   private busy = new Set<string>();
@@ -35,7 +41,14 @@ export class ConductorService {
     private now: () => number = Date.now,
     /** How to launch the Guildhall MCP server; omit to run agents without Guildhall tools. */
     private mcp?: { command: string; args: string[]; url: () => string },
+    /** Extra instructions for an agent (e.g. which connected accounts it may use). */
+    private extraInstructions: (who: Identity) => string = () => '',
   ) {}
+
+  /** Is this agent working on something right now? */
+  isBusy(projectId: string, agentId: string) {
+    return this.busy.has(`${projectId}/${agentId}`);
+  }
 
   /** Who is calling, from a run token (undefined if the token is unknown or expired). */
   identify(token: string | undefined): Identity | undefined {
@@ -94,7 +107,7 @@ export class ConductorService {
   }
 
   /** Start a task; returns once it has been accepted. Progress arrives as events. */
-  async start(input: TaskInput): Promise<{ accepted: true; done: Promise<void> }> {
+  async start(input: TaskInput): Promise<{ accepted: true; done: Promise<TaskOutcome> }> {
     const prompt = input.prompt?.trim();
     if (!prompt) throw new HttpError(400, 'prompt is required');
     const wf = loadWorkforceFromDisk(this.root);
@@ -110,7 +123,7 @@ export class ConductorService {
     this.emit({ type: 'status', at: this.now(), ...ids, status: 'thinking', activity: 'Picking an AI tool' });
 
     const tools = this.mcpFor(ids);
-    const done = (async () => {
+    const done = (async (): Promise<TaskOutcome> => {
       try {
         const cwd = await ensureVault(this.root, project);
         const result = await this.router.route(
@@ -119,7 +132,7 @@ export class ConductorService {
             cwd,
             ...ids,
             specialistId: agent.templateId ?? undefined,
-            instructions: agentInstructions(project, agent, !!tools.launch),
+            instructions: [agentInstructions(project, agent, !!tools.launch), tools.launch ? this.extraInstructions(ids) : ''].filter(Boolean).join('\n\n'),
             mcp: tools.launch,
           },
           (e) => {
@@ -140,17 +153,21 @@ export class ConductorService {
         if (result.status === 'ok') {
           this.emit({ type: 'result', at, ...ids, ok: true, text: result.output, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'idle' });
+          return { ok: true, text: result.output };
         } else if (result.status === 'error') {
           this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Task failed' });
+          return { ok: false, text: result.message };
         } else {
           const text = `None of your AI tools could run this task:\n${explainAttempts(result.attempts, PROVIDER_NAMES)}`;
           this.emit({ type: 'result', at, ...ids, ok: false, text });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Waiting for an AI tool' });
+          return { ok: false, text };
         }
       } catch (e) {
         this.emit({ type: 'result', at: this.now(), ...ids, ok: false, text: (e as Error).message });
         this.emit({ type: 'status', at: this.now(), ...ids, status: 'blocked', activity: 'Task failed' });
+        return { ok: false, text: (e as Error).message };
       } finally {
         this.busy.delete(key);
         tools.release();
