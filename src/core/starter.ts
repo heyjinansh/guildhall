@@ -44,6 +44,7 @@ export function buildStarterProject(a: StarterAnswers): ProjectDef {
   const uniqueTeam = team.filter((t) => (ids.has(t.as) ? false : (ids.add(t.as), true)));
   return {
     id: slug(a.projectName),
+    kind: 'project',
     name: a.projectName.trim(),
     summary: a.summary.trim(),
     status: 'active',

@@ -75,9 +75,16 @@ export const SpecialistSchema = z.object({
 });
 export type Specialist = z.infer<typeof SpecialistSchema>;
 
-/** A project: one generalist with domain knowledge plus cloned specialists. */
+/**
+ * A project (a goal with a generalist and a team), or a standalone agent that
+ * works for you directly, like an executive assistant. Both share the same
+ * machinery (vault, team, sub-projects, connections); an agent is shown as a
+ * person, and its generalist *is* the agent.
+ */
 export const ProjectSchema = z.object({
   id: Id,
+  /** "agent": someone who works for you (an EA). "project": a goal with a team. */
+  kind: z.enum(['project', 'agent']).default('project'),
   name: z.string(),
   summary: z.string().default(''),
   status: z.enum(['planning', 'active', 'paused', 'done']).default('active'),
@@ -104,6 +111,8 @@ export const ProjectSchema = z.object({
     .default({}),
   generalist: z.object({
     name: z.string(),
+    /** Their job in a few words, e.g. "Executive assistant". */
+    role: z.string().optional(),
     emoji: z.string().default('🧭'),
     instructions: z.string().default(''),
     /** Paths/URLs to domain knowledge the generalist owns. */

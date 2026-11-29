@@ -120,7 +120,7 @@ function resolveProject(
       templateId: null,
       variantId: null,
       name: def.generalist.name,
-      role: 'Project generalist',
+      role: def.generalist.role ?? (def.kind === 'agent' ? def.name : 'Project generalist'),
       emoji: def.generalist.emoji,
       color: def.color,
       skills: [],

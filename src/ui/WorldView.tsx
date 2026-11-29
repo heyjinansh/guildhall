@@ -30,7 +30,10 @@ export function WorldView({ workforce, onOpenProject }: Props) {
 
   // Masonry layout: roots fill columns; each root's sub-tree stacks underneath it.
   const byId = new Map(workforce.projects.map((p) => [p.def.id, p]));
-  const roots = workforce.projects.filter((p) => !p.tree.parentId);
+  // Your staff (standalone agents like an EA) come first, then projects.
+  const roots = workforce.projects
+    .filter((p) => !p.tree.parentId)
+    .sort((a, b) => (a.def.kind === b.def.kind ? 0 : a.def.kind === 'agent' ? -1 : 1));
   const colY = Array(cols).fill(0);
   const placed: Placed[] = [];
   roots.forEach((root, i) => {
@@ -83,6 +86,41 @@ export function WorldView({ workforce, onOpenProject }: Props) {
         {placed.map(({ p, x, y, w, h, parent }) => {
           const persona = p.tree.persona;
           const busy = busyCount(p);
+          if (p.def.kind === 'agent' && !parent) {
+            const me = p.agents[0];
+            const s = live[agentKey(p.def.id, me.id)]?.status ?? 'idle';
+            return (
+              <g
+                key={p.def.id}
+                transform={`translate(${x} ${y})`}
+                className={`island staff status-${p.def.status}`}
+                onClick={() => onOpenProject(p.def.id)}
+                data-interactive
+                role="button"
+                aria-label={`Open ${p.def.generalist.name}`}
+              >
+                <rect width={w} height={h} rx={22} className="island-bg" style={{ stroke: p.def.color }} />
+                <g transform="translate(52 56)" className={`mini status-${s}`}>
+                  <circle r={32} fill={p.def.color} />
+                  <text dy={11} fontSize={30} textAnchor="middle">{me.emoji}</text>
+                </g>
+                <text x={100} y={48} className="island-title">{p.def.generalist.name}</text>
+                <text x={100} y={70} className="island-meta">{me.role}{busy ? ` · busy` : ''}</text>
+                {persona && (
+                  <text x={w - 18} y={28} className="island-persona" textAnchor="end" style={{ fill: persona.color }}>
+                    {persona.emoji} {persona.name}
+                  </text>
+                )}
+                <foreignObject x={18} y={100} width={w - 36} height={50}>
+                  <div className="island-summary">{p.def.summary}</div>
+                </foreignObject>
+                <text x={18} y={h - 22} className="island-meta">
+                  {p.agents.length > 1 ? `Team of ${p.agents.length - 1}` : 'Works alone'}
+                  {p.tree.childIds.length ? ` · ${p.tree.childIds.length} project${p.tree.childIds.length > 1 ? 's' : ''}` : ''}
+                </text>
+              </g>
+            );
+          }
           return (
             <g
               key={p.def.id}
@@ -138,7 +176,7 @@ export function WorldView({ workforce, onOpenProject }: Props) {
         })}
         {workforce.projects.length === 0 && (
           <text x={0} y={40} className="empty">
-            No projects yet — use “＋ Create” to add one.
+            Nothing here yet. Tell the Chief of Staff what you need.
           </text>
         )}
       </g>

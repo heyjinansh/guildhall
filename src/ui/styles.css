@@ -277,3 +277,4 @@ button.attention { border-color: var(--accent); color: var(--accent); animation:
 .md table { border-collapse: collapse; margin: 6px 0; }
 .md th, .md td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 .md a { color: var(--accent); }
+.island.staff .island-bg { fill: #161d36; }

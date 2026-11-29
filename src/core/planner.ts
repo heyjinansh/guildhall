@@ -166,6 +166,7 @@ export function planToFiles(
 
   const project: ProjectDef = {
     id: slug(plan.project.name),
+    kind: 'project',
     name: plan.project.name,
     summary: plan.project.summary,
     status: 'active',
