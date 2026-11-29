@@ -138,7 +138,7 @@ export const MacConnection = z.object({
   contacts: z.object({ groups: z.array(z.string()).default([]), all: z.boolean().default(false) }).default({}),
 });
 
-export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, GdriveConnection, ImapConnection, TelegramConnection, McpConnection]);
+export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, GdriveConnection, ImapConnection, TelegramConnection, McpConnection, MacConnection]);
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type ConnectionKind = Connection['kind'];
 
@@ -172,5 +172,6 @@ export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string 
   gdrive: { label: 'Google Drive', emoji: '📁' },
   imap: { label: 'Email (app password)', emoji: '📮' },
   telegram: { label: 'Telegram bot', emoji: '💬' },
+  mac: { label: 'Mac Mail & Calendar', emoji: '🍎' },
   mcp: { label: 'Other (MCP server)', emoji: '🔌' },
 };

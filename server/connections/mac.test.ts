@@ -152,3 +152,37 @@ describe('mac view', () => {
     expect(r.note).toMatch(/can't expand/);
   });
 });
+
+describe('mac view through the hub', () => {
+  it('queues sends for approval, then sends; agents without access see nothing', async () => {
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { ConnectionHub } = await import('./hub');
+    const { Approvals } = await import('../conductor/approvals');
+    const { MemoryStore } = await import('./secrets');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guildhall-mac-'));
+    const f = fake({ compose: { from: 'me@yahoo.com' }, mailAccounts: [{ name: 'Yahoo', emails: ['me@yahoo.com'], enabled: true }] });
+    const approvals = new Approvals();
+    const hub = new ConnectionHub({ root, secrets: new MemoryStore(), approvals, osascript: f.run, decide: async () => { throw new Error('unused'); }, ask: async () => ({ ok: true, text: '' }), log: () => {} });
+    try {
+      await hub.save({ id: 'family', name: 'Family view', kind: 'mac', mail: { accounts: ['Yahoo'] }, access: ['home/ea'] });
+      const ea = { projectId: 'home', agentId: 'ea' };
+      expect(hub.get('family')?.permissions.write).toBe('ask');
+      expect((await hub.toolsFor({ projectId: 'home', agentId: 'other' })).length).toBe(0);
+      expect((await hub.toolsFor(ea)).map((t) => t.name)).toContain('family__send_mail');
+      expect(hub.instructionsFor(ea)).toMatch(/Family view \(mail: "Yahoo"\)/);
+      const r = await hub.call(ea, 'family__send_mail', { to: 'mum@example.com', subject: 'Sunday', body: 'See you' });
+      expect(r.ok).toBe(false);
+      expect(f.calls).toHaveLength(0);
+      const req = approvals.get((r as { approvalId: string }).approvalId)!;
+      expect(req.details).toMatch(/To: mum@example.com/);
+      approvals.decide(req.id, 'once');
+      expect(await hub.runApproved(approvals.get(req.id)!)).toMatch(/Sent from me@yahoo.com/);
+      expect(f.calls[0]).toMatchObject({ op: 'compose', account: 'Yahoo', send: true });
+      expect((await hub.test('family')).ok).toBe(true);
+    } finally {
+      hub.stop();
+    }
+  });
+});

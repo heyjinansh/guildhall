@@ -21,6 +21,7 @@
  *   DELETE /api/schedules/<id>
  *   POST /api/schedules/<id>/run → run now (202; the result arrives in the list)
  *   GET  /api/schedules/<id>/runs → recent runs and skips
+ *   GET  /api/connections/mac/discover   → this Mac's Mail accounts, calendars, contact groups
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
@@ -245,6 +246,7 @@ export function conductorApi(): Plugin {
             const body = (await readJson(req)) as { connection: unknown; secrets?: Record<string, string> };
             return sendJson(res, 200, await hub.save(body.connection, body.secrets));
           }
+          if (req.method === 'GET' && p === '/mac/discover') return sendJson(res, 200, await hub.discoverMac());
           if (req.method === 'PUT' && p === '/google-client') {
             await hub.setGoogleClient((await readJson(req)) as never);
             return sendJson(res, 200, { ok: true });
