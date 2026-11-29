@@ -136,3 +136,15 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: v
 .mode-switch button.active { background: var(--accent); color: #1a1400; font-weight: 600; }
 .demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #2a2410; border-bottom: 1px solid #5a4a18; color: #f3e2b0; }
 .primary-sm { background: var(--accent); color: #1a1400; border-color: var(--accent); font-weight: 600; padding: 4px 10px; }
+
+/* Demo tour */
+.region { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.region > aside { flex: 1; }
+.banner-actions { display: flex; gap: 8px; }
+.tour-spot { position: relative; z-index: 2; box-shadow: inset 0 0 0 3px var(--accent); }
+.tour-card { position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 14px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.tour-progress { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.tour-title { font-size: 16px; color: var(--text); text-transform: none; letter-spacing: 0; margin: 4px 0 6px; }
+.tour-card p { margin: 0 0 12px; color: #c9cfe6; }
+.tour-actions { display: flex; justify-content: space-between; }
+@media (max-width: 900px) { .region:first-child { display: none; } }

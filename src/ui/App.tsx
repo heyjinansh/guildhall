@@ -7,10 +7,20 @@ import { dispatch, resetLive } from '../state/store';
 import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
 import { Inspector } from './Inspector';
+import { DEMO_TOUR, TourCard } from './Tour';
 import { ProjectView } from './ProjectView';
 import { WorldView } from './WorldView';
 
 const MODE_KEY = 'guildhall.mode';
+const TOUR_KEY = 'guildhall.tourSeen';
+
+function tourSeen() {
+  try {
+    return localStorage.getItem(TOUR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function initialMode(mineEmpty: boolean): Mode {
   try {
@@ -32,6 +42,24 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // Auto-start the tour the first time someone lands in the demo.
+  const [tour, setTour] = useState<number | null>(() => (mode === 'demo' && !tourSeen() ? 0 : null));
+
+  const goToStep = (i: number | null) => {
+    setTour(i);
+    if (i === null) {
+      try {
+        localStorage.setItem(TOUR_KEY, '1');
+      } catch {
+        /* storage unavailable */
+      }
+      return;
+    }
+    const step = DEMO_TOUR[i];
+    if (step.project !== undefined) setProjectId(step.project);
+    if (step.agent !== undefined) setAgentId(step.agent);
+  };
+  const spot = tour !== null && mode === 'demo' ? DEMO_TOUR[tour].spot : undefined;
 
   const setMode = (m: Mode) => {
     try {
@@ -40,6 +68,7 @@ export function App() {
       /* storage unavailable */
     }
     resetLive();
+    setTour(null);
     setProjectId(null);
     setAgentId(null);
     setModeState(m);
@@ -56,7 +85,7 @@ export function App() {
 
   return (
     <div className={`app mode-${mode}`}>
-      <header className="topbar">
+      <header className={`topbar ${spot === 'topbar' ? 'tour-spot' : ''}`}>
         <div className="brand">🏛️ Guildhall</div>
         <div className="mode-switch" role="tablist" aria-label="Workspace">
           <button role="tab" aria-selected={mode === 'demo'} className={mode === 'demo' ? 'active' : ''} onClick={() => setMode('demo')}>
@@ -88,7 +117,10 @@ export function App() {
           <span>
             <strong>Demo</strong>: an example workforce with <em>simulated</em> agents. Nothing here calls an AI.
           </span>
-          <button className="primary-sm" onClick={() => setMode('mine')}>Set up my own workforce →</button>
+          <span className="banner-actions">
+            <button onClick={() => goToStep(0)}>▶ Take the tour</button>
+            <button className="primary-sm" onClick={() => setMode('mine')}>Set up my own workforce →</button>
+          </span>
         </div>
       )}
 
@@ -100,16 +132,33 @@ export function App() {
       )}
 
       <main className="layout">
-        <GuildPanel workforce={workforce} />
-        <div className="stage">
+        <div className={`region ${spot === 'guild' ? 'tour-spot' : ''}`}>
+          <GuildPanel workforce={workforce} />
+        </div>
+        <div className={`stage ${spot === 'stage' ? 'tour-spot' : ''}`}>
           {project ? (
             <ProjectView key={`${mode}-${project.def.id}`} project={project} selectedAgent={agentId} onSelectAgent={setAgentId} />
           ) : (
             <WorldView workforce={workforce} onOpenProject={(id) => { setProjectId(id); setAgentId('generalist'); }} />
           )}
         </div>
-        <Inspector workforce={workforce} project={project} agentId={agentId} runtime={runtime} />
+        <div className={`region ${spot === 'inspector' ? 'tour-spot' : ''}`}>
+          <Inspector workforce={workforce} project={project} agentId={agentId} runtime={runtime} />
+        </div>
       </main>
+      {tour !== null && mode === 'demo' && (
+        <TourCard
+          steps={DEMO_TOUR}
+          index={tour}
+          onNext={() => goToStep(Math.min(tour + 1, DEMO_TOUR.length - 1))}
+          onBack={() => goToStep(Math.max(tour - 1, 0))}
+          onClose={() => goToStep(null)}
+          onFinish={() => {
+            goToStep(null);
+            setMode('mine');
+          }}
+        />
+      )}
       {creating && <CreatePanel workforce={workforce} onClose={() => setCreating(false)} />}
     </div>
   );
