@@ -70,6 +70,11 @@ export function agentInstructions(project: ResolvedProject, agent: AgentInstance
   } else if (hasTools) {
     parts.push(`You have Guildhall tools: describe_project, delegate_task (to your own sub-team) and read_vault.`);
   }
+  if (hasTools) {
+    parts.push(
+      `Keep shared project data in the project database, not in files: add_task / update_task / list_tasks for to-dos (with priority, owner and due date), save_contact for people, save_note for notes and decisions, and search_project before asking the user something that may already be known. The user sees these as tables.`,
+    );
+  }
   if (agent.voice) parts.push(`Voice: ${agent.voice}`);
   if (agent.instructions) parts.push(agent.instructions);
   return parts.join('\n\n');
