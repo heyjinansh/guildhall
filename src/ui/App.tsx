@@ -16,6 +16,9 @@ import { ProvidersEditor } from './ProvidersEditor';
 import { DEMO_TOUR, TourCard } from './Tour';
 import { ProjectView } from './ProjectView';
 import { WorldView } from './WorldView';
+import { chatEvent, onUiRequest } from './chat/chatBus';
+import { useRoute } from './chat/route';
+import { Workspace } from './chat/Workspace';
 
 const MODE_KEY = 'guildhall.mode';
 const TOUR_KEY = 'guildhall.tourSeen';
@@ -43,7 +46,9 @@ export function App() {
   // Your workforce is loaded live from the conductor (falls back to the bundled copy in a static build).
   const [mine, setMine] = useState<Workforce>(bundled.mine);
   const workforces = { demo: bundled.demo, mine };
-  const [mode, setModeState] = useState<Mode>(() => initialMode(isEmpty(bundled.mine)));
+  // The address bar decides the screen, so back/forward work inside the app.
+  const [route, navigate] = useRoute();
+  const mode: Mode = route.view === 'demo' ? 'demo' : 'mine';
   const workforce = workforces[mode];
   const reloadMine = () => fetchMyWorkforce().then(setMine).catch(() => {});
   useEffect(() => {
@@ -88,13 +93,29 @@ export function App() {
     setTour(null);
     setProjectId(null);
     setAgentId(null);
-    setModeState(m);
+    navigate(m === 'demo' ? { view: 'demo' } : { view: 'hall' });
   };
+  // First visit with nothing set up yet: start in the demo, as before.
+  useEffect(() => {
+    if (!window.location.hash && initialMode(isEmpty(bundled.mine)) === 'demo' && isEmpty(bundled.mine)) navigate({ view: 'demo' });
+  }, []);
+  // The Chief of Staff can open panels or take you to a team.
+  useEffect(
+    () =>
+      onUiRequest((e) => {
+        if (e.open === 'connections') setShowConnections(true);
+        else if (e.open === 'approvals') setShowApprovals(true);
+        else if (e.open === 'ai-tools') setShowProviders(true);
+        else if (e.projectId) navigate({ view: 'team', projectId: e.projectId, ...(e.open === 'agent' && e.agentId ? { agentId: e.agentId } : {}) });
+      }),
+    [],
+  );
 
   useEffect(
     () =>
       runtime.subscribe((e) => {
         if (e.type === 'workforce-changed') reloadMine();
+        chatEvent(e);
         dispatch(e);
       }),
     [runtime],
@@ -130,7 +151,7 @@ export function App() {
             My workforce
           </button>
         </div>
-        <nav className="crumbs">
+        {mode === 'demo' && <nav className="crumbs">
           <button className={project ? 'link' : 'current'} onClick={() => { setProjectId(null); setAgentId(null); }}>
             World
           </button>
@@ -146,7 +167,7 @@ export function App() {
               </span>
             ))}
           {project && <PersonaBadge project={project} />}
-        </nav>
+        </nav>}
         <div className="spacer" />
         {mode === 'mine' && (
           <button className={approvals.pending.length ? 'attention' : ''} onClick={() => setShowApprovals(true)}>
@@ -156,8 +177,8 @@ export function App() {
         {mode === 'mine' && <button onClick={() => setShowConnections(true)}>🔌 Connections</button>}
         {mode === 'mine' && <button onClick={() => setShowProviders(true)}>⚡ AI tools</button>}
         {mode === 'mine' && <button onClick={() => setCreating(true)}>＋ Create</button>}
-        <span className="muted">Runtime: {runtime.name}</span>
-        <button onClick={() => setRunning((r) => !r)}>{running ? '⏸ Pause' : '▶ Run'}</button>
+        {mode === 'demo' && <span className="muted">Runtime: {runtime.name}</span>}
+        {mode === 'demo' && <button onClick={() => setRunning((r) => !r)}>{running ? '⏸ Pause' : '▶ Run'}</button>}
       </header>
 
       {mode === 'demo' && (
@@ -179,7 +200,16 @@ export function App() {
         </div>
       )}
 
-      {needsSetup ? (
+      {mode === 'mine' ? (
+        <Workspace
+          workforce={mine}
+          runtime={runtime}
+          route={route}
+          navigate={navigate}
+          approvals={approvals.requests as never}
+          reloadApprovals={approvals.reload}
+        />
+      ) : needsSetup ? (
         <Onboarding library={workforces.demo.specialists} onOpenDemo={() => setMode('demo')} />
       ) : (
       <main className="layout">
