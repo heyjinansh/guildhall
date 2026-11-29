@@ -6,9 +6,10 @@ Instead of juggling chat windows, you see your work as a world map. Each
 project is an island, and the agents on it work, talk, pass budgets and
 context to each other, and get better over time.
 
-> Status: early scaffold. The visual IDE, workforce model and create flows work.
-> Agents are driven by a **simulated runtime** until real runtime adapters land
-> (see [Roadmap](docs/ROADMAP.md)).
+> Status: early, local-first. The **Demo** runs on simulated agents. **My
+> workforce** runs real agents through the AI tools you already use (Claude
+> Code, Codex, Cursor, Gemini CLIs), switching tools when one runs out of usage.
+> See the [Roadmap](docs/ROADMAP.md).
 
 ## Concepts
 
@@ -19,6 +20,11 @@ context to each other, and get better over time.
 | **Project** | Something you are working on, owned by one **generalist** that holds the domain knowledge and the project **spec**. |
 | **Clone** | A specialist (or variant) placed into a project. The same specialist can work in many projects at once. |
 | **Channel** | A typed link between two agents: `context`, `tasks`, `reports`, `budget`, `costs`, `priorities`, `updates`. Channels are drawn on the map, and messages fly along them. |
+| **Sub-project** | A project inside a project, run by its own generalist. Generalists can create them, within limits you set. |
+| **Hire** | A generalist can hire a replica of an existing specialist into its project: the specialist is the job description, the replica is the person hired into it. |
+| **Vault** | Each project's private folder of context and memory. A project can read its own, its parent's and its sub-projects' vaults; anything else needs your approval. |
+| **Persona** | Which side of your life a project tree belongs to (e.g. 💼 Work, 🏠 Personal), shown as a badge everywhere. |
+| **Chief of Staff** | A built-in specialist: describe a goal and it proposes the generalist and specialists you need. |
 
 ### Example: designing a bridge
 
@@ -49,7 +55,11 @@ Requires Node 20+.
 - **My workforce:** your own specialists and projects, stored in `workforce/` (starts empty).
 - **World view:** all projects. Click one to enter it.
 - **Project view:** the generalist sits in the middle, specialists ring around it, and sub-teams fan out. Drag to pan, scroll to zoom, click an agent to inspect it.
-- **＋ Create:** add a specialist, a variant of a specialist, or a project with its generalist and spec. In dev mode this writes YAML into `workforce/`, and the map reloads.
+- **＋ Create:** ask the Chief of Staff, or add a specialist, a variant, or a project by hand. This writes YAML into `workforce/`, and the map updates.
+- **⚡ AI tools:** see which CLIs are installed and set your preference order.
+- **🔔 Approvals:** decide on anything agents asked for that crosses vaults or creates a new kind of specialist.
+
+To use real agents, install and sign into at least one of: [Claude Code](https://code.claude.com/docs), [Codex CLI](https://github.com/openai/codex), [Cursor CLI](https://cursor.com/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli). Guildhall never handles your credentials; each tool signs in on its own. Check each provider's terms for automated use.
 
 ## Set up your own workforce
 
@@ -105,14 +115,14 @@ Full field reference: [`src/core/schema.ts`](src/core/schema.ts).
 ## How it fits together
 
 ```
-workforce/*.yaml ──► core (schema + resolver) ──► UI (world / project / inspector)
-                                                     ▲
-                       AgentRuntime adapter ─events──┘   (Simulated today; Claude Agent SDK next)
+workforce/*.yaml ──► core (schema, resolver, access rules) ──► UI (world / project / inspector)
+                                                                 ▲ events (SSE)
+local conductor (dev server) ── router ── CLI adapters ──────────┘
+   │  approvals · usage ledger · vaults        │
+   └──── Guildhall MCP server ◄── agents call hire / delegate / sub-project / read_vault
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details. To plug in real
-agents, implement the `AgentRuntime` interface in
-[`src/runtime/types.ts`](src/runtime/types.ts).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
 ## Contributing
 

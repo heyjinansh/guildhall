@@ -54,6 +54,39 @@ The UI never talks to agents directly. It consumes `RuntimeEvent`s:
 To add a real runtime, implement `AgentRuntime` (`start`, `stop`, `subscribe`,
 optional `instruct`) and swap it in `src/ui/App.tsx`.
 
+## Real runs (local conductor)
+
+The conductor runs inside the dev server (`server/conductor/`):
+
+- **Detection and preferences:** which provider CLIs are installed; your order in `.guildhall/providers.yaml`.
+- **Router:** sends each task to the first available provider. A usage-limit message marks that provider
+  exhausted until its reset time (default 1 h) and the task fails over to the next. Usage is recorded in
+  `.guildhall/usage.json`. Limit patterns live in `limits.ts` and need checking against real CLI output.
+- **Adapters:** run each CLI non-interactively with the prompt as argv (never a shell). Claude Code flags
+  are verified; Codex, Cursor and Gemini follow their docs.
+- **Vaults:** each project's agents run in `.guildhall/vaults/<project>/`, whose `AGENTS.md`/`CLAUDE.md`
+  scope them to that project.
+- **Live updates:** progress streams to the browser over Server-Sent Events, and the workforce is served
+  from `/api/workforce` and refreshed when files change.
+
+## Agent tools (MCP)
+
+`server/mcp/guildhall-mcp.ts` is an MCP server that each CLI launches for a run. Every run gets a one-off
+token, so a tool call is attributed to exactly one project and agent. Tools: `describe_project`,
+`list_specialists`, `hire_specialist`, `propose_specialist`, `create_subproject`, `delegate_task`,
+`read_vault` (implemented in `actions.ts`).
+
+Guardrails:
+- Only generalists hire, propose specialists and create sub-projects.
+- Limits from the top-level project: sub-project depth (default 3) and agents per project (default 8).
+- A brand-new kind of specialist needs approval.
+- Vault access (`src/core/access.ts`): own, ancestors and descendants are allowed; anything else needs approval
+  (deny / allow once / always allow). One-time grants are used up on first read. Reads can't leave the vault.
+- Every change is written to `workforce/` YAML with `hiredBy`/`hiredAt`, so it can be reviewed and reverted with git.
+
+**Isolation caveat:** vaults are isolation by working directory and instructions. A CLI can still read other
+files on disk if its own permissions allow it. Strict isolation needs an OS-level sandbox per vault (roadmap).
+
 ## Self-improvement model (planned)
 1. After a task, an agent reflects (`reflect-after-task`), or its lead reviews it (`review-by-lead`).
 2. The resulting learning is classified as **mechanics** or **voice/context**.
