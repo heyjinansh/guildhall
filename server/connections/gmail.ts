@@ -6,120 +6,13 @@
  * When writing is off, Guildhall asks Google only for read-only access, so the
  * token itself cannot send mail.
  */
-import { createHash, randomBytes } from 'node:crypto';
 import type { Connection } from '../../src/core/connections';
-import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
+import { googleTokens, signInProblem } from './google';
 import { argStr, CallResult, ConnError, ConnStatus, ConnTool, Driver, DriverContext, str } from './types';
 
 type GmailDef = Extract<Connection, { kind: 'gmail' }>;
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-const COMPOSE_SCOPE = 'https://www.googleapis.com/auth/gmail.compose';
-export const scopesFor = (def: GmailDef) => [READ_SCOPE, ...(def.permissions.write === 'off' ? [] : [COMPOSE_SCOPE])];
-
-export interface GoogleClient {
-  clientId: string;
-  clientSecret: string;
-}
-
-export async function readGoogleClient(secrets: SecretStore): Promise<GoogleClient | undefined> {
-  const raw = await secrets.get(GOOGLE_CLIENT_SECRET);
-  if (!raw) return undefined;
-  try {
-    const c = JSON.parse(raw);
-    return c.clientId && c.clientSecret ? c : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Accepts the JSON file Google gives you ({"installed": {...}}) or a bare id and secret. */
-export function parseGoogleClient(input: { json?: string; clientId?: string; clientSecret?: string }): GoogleClient {
-  if (input.json?.trim()) {
-    let j: Record<string, Record<string, string>>;
-    try {
-      j = JSON.parse(input.json);
-    } catch {
-      throw new ConnError('That is not valid JSON. Paste the whole file Google downloaded.');
-    }
-    const c = j.installed ?? j.web ?? (j as unknown as Record<string, string>);
-    if (!c.client_id || !c.client_secret) throw new ConnError('The JSON has no client_id / client_secret.');
-    return { clientId: c.client_id, clientSecret: c.client_secret };
-  }
-  if (!input.clientId?.trim() || !input.clientSecret?.trim()) throw new ConnError('Client ID and client secret are both needed.');
-  return { clientId: input.clientId.trim(), clientSecret: input.clientSecret.trim() };
-}
-
-// ---------------------------------------------------------------- OAuth sign-in
-
-interface Pending {
-  connectionId: string;
-  verifier: string;
-  redirectUri: string;
-  scopes: string[];
-  expires: number;
-}
-
-/** Sign-in flows in progress, keyed by `state`. */
-export class GoogleSignIn {
-  private pending = new Map<string, Pending>();
-  constructor(private secrets: SecretStore, private fetchFn: typeof fetch = fetch) {}
-
-  async start(def: GmailDef, redirectUri: string): Promise<string> {
-    const client = await readGoogleClient(this.secrets);
-    if (!client) throw new ConnError('Set up Google sign-in first (Connections → Google sign-in).');
-    const state = randomBytes(16).toString('hex');
-    const verifier = randomBytes(32).toString('base64url');
-    const scopes = scopesFor(def);
-    this.pending.set(state, { connectionId: def.id, verifier, redirectUri, scopes, expires: Date.now() + 10 * 60_000 });
-    const q = new URLSearchParams({
-      client_id: client.clientId,
-      redirect_uri: redirectUri,
-      response_type: 'code',
-      scope: scopes.join(' '),
-      access_type: 'offline',
-      prompt: 'consent select_account',
-      include_granted_scopes: 'false',
-      state,
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-      code_challenge_method: 'S256',
-      ...(def.account ? { login_hint: def.account } : {}),
-    });
-    return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
-  }
-
-  /** Finish sign-in; stores the refresh token and returns the account's address. */
-  async finish(state: string, code: string): Promise<{ connectionId: string; account: string }> {
-    const p = this.pending.get(state);
-    this.pending.delete(state);
-    if (!p || p.expires < Date.now()) throw new ConnError('This sign-in link expired. Start again from Connections.');
-    const client = await readGoogleClient(this.secrets);
-    if (!client) throw new ConnError('Google sign-in is not set up.');
-    const res = await this.fetchFn('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: client.clientId,
-        client_secret: client.clientSecret,
-        redirect_uri: p.redirectUri,
-        grant_type: 'authorization_code',
-        code_verifier: p.verifier,
-      }),
-    });
-    const tok = (await res.json()) as { access_token?: string; refresh_token?: string; scope?: string; error_description?: string; error?: string };
-    if (!res.ok || !tok.access_token) throw new ConnError(`Google refused the sign-in: ${tok.error_description ?? tok.error ?? res.status}`);
-    if (!tok.refresh_token) throw new ConnError('Google did not return a refresh token. Remove Guildhall at myaccount.google.com/permissions and sign in again.');
-    const missing = p.scopes.filter((s) => !(tok.scope ?? '').split(' ').includes(s));
-    if (missing.length) throw new ConnError(`Some permissions were not granted (${missing.map((m) => m.split('/').pop()).join(', ')}). Sign in again and tick every box.`);
-    const prof = await this.fetchFn(`${API}/profile`, { headers: { authorization: `Bearer ${tok.access_token}` } });
-    const account = ((await prof.json()) as { emailAddress?: string }).emailAddress ?? 'unknown';
-    await this.secrets.set(secretName(p.connectionId, 'refresh-token'), tok.refresh_token);
-    await this.secrets.set(secretName(p.connectionId, 'scopes'), p.scopes.join(' '));
-    return { connectionId: p.connectionId, account };
-  }
-}
 
 // ---------------------------------------------------------------- MIME helpers
 
@@ -201,27 +94,7 @@ const MAX_BODY = 20_000;
 
 export function gmailDriver(ctx: DriverContext<GmailDef>): Driver {
   const { def } = ctx;
-  let access: { token: string; until: number } | undefined;
-
-  async function token(): Promise<string> {
-    if (access && access.until > Date.now() + 30_000) return access.token;
-    const refresh = await ctx.secret('refresh-token');
-    if (!refresh) throw new ConnError(`${def.name} is not signed in yet. The user needs to press "Sign in with Google" in Connections.`);
-    const client = await readGoogleClient(ctx.secrets);
-    if (!client) throw new ConnError('Google sign-in is not set up in Guildhall.');
-    const res = await ctx.fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ refresh_token: refresh, client_id: client.clientId, client_secret: client.clientSecret, grant_type: 'refresh_token' }),
-    });
-    const j = (await res.json()) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
-    if (!res.ok || !j.access_token) {
-      if (j.error === 'invalid_grant') throw new ConnError(`${def.name}'s sign-in expired or was revoked. Sign in with Google again in Connections.`);
-      throw new ConnError(`Google: ${j.error_description ?? j.error ?? res.status}`);
-    }
-    access = { token: j.access_token, until: Date.now() + (j.expires_in ?? 3600) * 1000 };
-    return access.token;
-  }
+  const token = googleTokens(ctx);
 
   async function api<T>(pathAndQuery: string, init?: { method?: string; body?: unknown }): Promise<T> {
     const res = await ctx.fetch(`${API}${pathAndQuery}`, {
@@ -380,12 +253,8 @@ export function gmailDriver(ctx: DriverContext<GmailDef>): Driver {
       throw new ConnError(`unknown Gmail tool ${tool}`);
     },
     async status(): Promise<ConnStatus> {
-      if (!(await readGoogleClient(ctx.secrets))) return { ok: false, message: 'Set up Google sign-in first.', needsSignIn: true };
-      if (!(await ctx.secret('refresh-token'))) return { ok: false, message: 'Not signed in yet.', needsSignIn: true };
-      const granted = ((await ctx.secret('scopes')) ?? '').split(' ');
-      if (scopesFor(def).some((s) => !granted.includes(s))) {
-        return { ok: false, message: 'Writing was turned on after you signed in. Sign in again to allow drafts and sending.', needsSignIn: true };
-      }
+      const problem = await signInProblem(ctx, 'drafts and sending');
+      if (problem) return problem;
       try {
         const p = await api<{ emailAddress: string; messagesTotal: number }>('/profile');
         return { ok: true, message: `Signed in as ${p.emailAddress}` };

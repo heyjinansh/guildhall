@@ -25,7 +25,8 @@ import {
 import type { ToolDef } from '../mcp/tools';
 import type { ActionResult } from '../conductor/actions';
 import type { ApprovalRequest, Approvals, Decision } from '../conductor/approvals';
-import { gmailDriver, GoogleSignIn, parseGoogleClient, readGoogleClient } from './gmail';
+import { gmailDriver } from './gmail';
+import { GoogleSignIn, parseGoogleClient, readGoogleClient } from './google';
 import { mcpDriver } from './mcpProxy';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
 import { telegramDriver, TelegramDriver, TelegramHooks, TelegramUser } from './telegram';
