@@ -22,6 +22,7 @@ async function setup() {
   const hub = new ConnectionHub({ root, secrets: new MemoryStore(), approvals, ask: async () => ({ ok: true, text: '' }), decide: async () => ({}) as never, log: () => {} });
   hubs.push(hub);
   const started: unknown[] = [];
+  const saved: unknown[] = [];
   const ui: unknown[] = [];
   const actions = new Actions({ root, approvals, startTask: async () => {} });
   const chief = new ChiefOfStaff({
@@ -31,8 +32,9 @@ async function setup() {
     service: { start: async (t: unknown) => (started.push(t), { accepted: true, done: Promise.resolve({ ok: true, text: '' }) }) } as never,
     broadcast: (e) => ui.push(e),
     mcp: () => ({ release: () => {} }),
+    scheduler: { list: () => saved, save: async (input: unknown) => (saved.push(input), input as never) },
   });
-  return { root, chief, started, ui, hub };
+  return { root, chief, started, ui, hub, saved };
 }
 
 describe('chief of staff tools', () => {
@@ -73,5 +75,13 @@ describe('chief of staff tools', () => {
     const { chief, started } = await setup();
     await chief.tools.assign({ team: 'ea', task: 'Brief me on today' });
     expect(started[0]).toMatchObject({ projectId: 'ea', agentId: 'generalist', from: 'chief-of-staff', thread: 'group:ea' });
+  });
+
+  it('sets up a Yahoo mailbox and a weekday briefing', async () => {
+    const { chief, hub, saved } = await setup();
+    expect(await chief.tools.set_up_account({ kind: 'imap', name: 'Yahoo', email: 'me@yahoo.com', access: ['ea/yahoo'] })).toMatchObject({ ok: true, message: expect.stringMatching(/app password/) });
+    expect(hub.get('yahoo')).toMatchObject({ kind: 'imap', provider: 'yahoo', email: 'me@yahoo.com' });
+    expect(await chief.tools.schedule({ name: 'Morning briefing', team: 'ea', task: 'Brief me', every: 'weekdays 7:30' })).toMatchObject({ ok: true });
+    expect(saved[0]).toMatchObject({ id: 'morning-briefing', project: 'ea', agent: 'generalist', every: 'weekdays 7:30' });
   });
 });

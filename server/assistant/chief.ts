@@ -108,12 +108,14 @@ export const CHIEF_TOOLS: ToolDef[] = [
   },
   {
     name: 'set_up_account',
-    description: 'Start connecting an account (Gmail, Telegram bot, or a plugin/MCP server) and open the form for the user to finish signing in or pasting the token. Never ask for passwords or tokens in chat.',
+    description: 'Start connecting an account (Gmail, Yahoo or other IMAP mail, Google Drive, a Telegram bot, or a plugin/MCP server) and open the form for the user to finish signing in or pasting the app password/token. Never ask for passwords or tokens in chat.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['gmail', 'telegram', 'mcp'] },
+        kind: { type: 'string', enum: ['gmail', 'imap', 'gdrive', 'telegram', 'mcp'], description: 'gmail; imap for Yahoo/iCloud/Outlook mail; gdrive for Google Drive; telegram; mcp for a plugin' },
         name: str('e.g. "Personal Gmail"'),
+        email: str('imap only: the mailbox address'),
+        provider: { type: 'string', enum: ['yahoo', 'icloud', 'outlook', 'custom'], description: 'imap only (default yahoo)' },
         access: strs('Agents allowed to use it, as "project/agent" (e.g. "ea/generalist", "ea/personal-gmail")'),
         write: { type: 'string', enum: ['off', 'ask', 'allow'], description: 'Sending/changing: off, ask the user (default), allow' },
         inbox: str('Telegram only: agent that answers messages, "project/agent"'),
@@ -134,6 +136,24 @@ export const CHIEF_TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: { team: str('Employee or project id'), agent: str('Agent id in that team (default: the lead)'), task: str('What to do') }, required: ['team', 'task'] },
   },
   {
+    name: 'schedule',
+    description: 'Make an agent do something on a schedule, e.g. a weekday morning inbox briefing. The result can be sent to the user’s phone through a Telegram connection.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('e.g. "Morning inbox briefing"'),
+        team: str('Employee or project id'),
+        agent: str('Agent id in that team (default: the lead)'),
+        task: str('What to ask each time'),
+        every: str('"weekdays 7:30", "daily 18:00", "every 2h", "mondays 9:00", or a cron line (local time)'),
+        deliver: strs('Telegram connection ids to send the result to'),
+        enabled: { type: 'boolean' },
+      },
+      required: ['name', 'team', 'task', 'every'],
+    },
+  },
+  { name: 'list_schedules', description: 'Schedules that exist, with next and last run.', inputSchema: { type: 'object', properties: {} } },
+  {
     name: 'show',
     description: 'Open something in the app for the user: an employee or project, the connections panel, approvals, or AI tools.',
     inputSchema: { type: 'object', properties: { what: { type: 'string', enum: ['project', 'agent', 'connections', 'approvals', 'ai-tools'] }, id: str('Project/employee id, or connection id'), agent: str('Agent id for "agent"') }, required: ['what'] },
@@ -148,6 +168,7 @@ How Guildhall is organised:
 - SPECIALISTS are reusable skill templates hired onto teams (add_to_team). One specialist template can be hired several times, e.g. an email assistant per inbox ("as": "personal-gmail").
 - TASKS (to-dos) live in each team's task list; employees track their own small to-dos there. Don't create projects for small to-dos.
 - CONNECTIONS are outside accounts (Gmail inboxes, a Telegram bot for the user's phone, plugins). Each lists exactly which agents may use it; sending needs the user's approval by default. Use set_up_account (it opens the form; the user signs in or pastes tokens themselves) and give_access.
+- SCHEDULES make an agent do something regularly (schedule), e.g. "every weekday 7:30, brief me on what needs me", optionally sent to the user's phone via Telegram.
 - Every team has a GROUP CHAT with the user; hand-offs between agents appear there.
 
 How to work:
@@ -168,6 +189,7 @@ interface Deps {
   approvals: Approvals;
   broadcast: (e: RuntimeEvent) => void;
   mcp: (who: { projectId: string; agentId: string }) => { launch?: McpLaunch; release: () => void };
+  scheduler?: { list(): unknown; save(input: unknown): Promise<{ id: string; name: string }> };
 }
 
 type Tool = (a: Record<string, unknown>) => Promise<ActionResult> | ActionResult;
@@ -191,6 +213,26 @@ export class ChiefOfStaff {
       set_up_account: (a) => this.setUpAccount(a),
       give_access: (a) => this.giveAccess(a),
       assign: (a) => this.assign(a),
+      schedule: async (a) => {
+        if (!this.d.scheduler) return { ok: false, message: 'Schedules are not available.' };
+        try {
+          const name = s(a, 'name') ?? 'Schedule';
+          const r = await this.d.scheduler.save({
+            id: slug(name),
+            name,
+            project: s(a, 'team'),
+            agent: s(a, 'agent') ?? 'generalist',
+            prompt: s(a, 'task'),
+            every: s(a, 'every'),
+            deliver: list(a, 'deliver') ?? [],
+            enabled: a.enabled !== false,
+          });
+          return { ok: true, message: `Scheduled "${r.name}" (${s(a, 'every')}).` };
+        } catch (e) {
+          return { ok: false, message: (e as Error).message };
+        }
+      },
+      list_schedules: () => ({ ok: true, message: 'Schedules', data: this.d.scheduler?.list() ?? [] }),
       show: (a) => {
         const what = s(a, 'what') as never;
         this.d.broadcast({ type: 'ui', at: Date.now(), open: what, projectId: s(a, 'id'), agentId: s(a, 'agent'), connectionId: s(a, 'id') });
@@ -355,7 +397,7 @@ export class ChiefOfStaff {
   }
 
   private async setUpAccount(a: Record<string, unknown>): Promise<ActionResult> {
-    const kind = s(a, 'kind') as 'gmail' | 'telegram' | 'mcp';
+    const kind = s(a, 'kind') as 'gmail' | 'imap' | 'gdrive' | 'telegram' | 'mcp';
     const name = s(a, 'name') ?? KIND_LABELS[kind]?.label ?? 'Account';
     let id = slug(name);
     for (let n = 2; this.d.hub.get(id); n++) id = `${slug(name)}-${n}`;
@@ -366,6 +408,7 @@ export class ChiefOfStaff {
       access: list(a, 'access') ?? [],
       permissions: { write: s(a, 'write') ?? (kind === 'telegram' ? 'allow' : 'ask') },
       ...(kind === 'telegram' && s(a, 'inbox') ? { inbox: s(a, 'inbox') } : {}),
+      ...(kind === 'imap' ? { email: s(a, 'email'), provider: s(a, 'provider') ?? 'yahoo' } : {}),
       ...(kind === 'mcp' ? { command: s(a, 'command') ?? 'npx', args: list(a, 'args') ?? [] } : {}),
     };
     const ok = ConnectionSchema.safeParse(def);
@@ -377,7 +420,11 @@ export class ChiefOfStaff {
     }
     this.d.broadcast({ type: 'ui', at: Date.now(), open: 'connections', connectionId: id });
     const next =
-      kind === 'gmail' ? 'press "Sign in with Google" on it' : kind === 'telegram' ? 'paste the bot token from @BotFather (Edit), then message the bot from your phone' : 'add any secrets it needs (Edit), then press Test';
+      kind === 'gmail' || kind === 'gdrive'
+        ? 'press "Sign in with Google" on it'
+        : kind === 'imap'
+          ? 'make an app password in their mail account settings and paste it (Edit)'
+          : kind === 'telegram' ? 'paste the bot token from @BotFather (Edit), then message the bot from your phone' : 'add any secrets it needs (Edit), then press Test';
     return { ok: true, message: `Created connection "${id}" and opened Connections. The user needs to ${next}.`, data: { id } };
   }
 

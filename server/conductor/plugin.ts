@@ -146,6 +146,7 @@ export function conductorApi(): Plugin {
         root, db, router, service, actions, hub, approvals,
         broadcast: (e) => service.broadcast(e),
         mcp: (who) => service.mcpFor(who),
+        scheduler: { list: () => scheduler.list(), save: (input) => scheduler.save(input) },
       });
       const scheduler = new Scheduler({
         root,
