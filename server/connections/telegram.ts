@@ -45,6 +45,8 @@ export interface TelegramHooks {
 
 export interface TelegramDriver extends Driver {
   notifyApproval(req: ApprovalNotice): Promise<void>;
+  /** Send a message to everyone paired with this bot. Returns how many people got it. */
+  sendToPaired(text: string): Promise<number>;
 }
 
 const LIMIT = 4000;
@@ -247,20 +249,25 @@ export function telegramDriver(ctx: DriverContext<TelegramDef> & { dataDir: stri
     },
   ];
 
+  async function sendToPaired(text: string) {
+    if (!def.allowFrom.length) throw new ConnError('Nobody is paired with this bot yet, so there is no one to message.');
+    for (const id of def.allowFrom) await send(id, text);
+    return def.allowFrom.length;
+  }
+
   return {
     async tools() {
       return tools;
     },
     async call(tool, a): Promise<CallResult> {
       if (tool !== 'send_message') throw new ConnError(`unknown Telegram tool ${tool}`);
-      if (!def.allowFrom.length) throw new ConnError('Nobody is paired with this bot yet, so there is no one to message.');
-      const text = argStr(a, 'text', true);
-      for (const id of def.allowFrom) await send(id, text);
-      return { message: `Sent on Telegram to ${def.allowFrom.length} person(s).` };
+      const n = await sendToPaired(argStr(a, 'text', true));
+      return { message: `Sent on Telegram to ${n} person(s).` };
     },
     async status() {
       return state;
     },
+    sendToPaired,
     async notifyApproval(r) {
       if (!def.notifyApprovals || !def.allowFrom.length || !state.ok) return;
       const label = r.kind === 'pair' ? '🤝 New person wants to use a bot' : r.kind === 'action' ? '✋ Approve this action?' : r.kind === 'read' ? '🔐 Vault access' : '🆕 New specialist';

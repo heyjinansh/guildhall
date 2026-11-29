@@ -105,6 +105,33 @@ describe('gmail messages', () => {
 });
 
 describe('telegram', () => {
+  it('delivers a message to every paired user', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guildhall-tg-'));
+    const secrets = new MemoryStore();
+    await secrets.set('phone.bot-token', '123:abc');
+    const sent: unknown[] = [];
+    const fakeFetch = (async (url: string, init: RequestInit) => {
+      const method = String(url).split('/').pop();
+      const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }));
+      if (method === 'getUpdates') {
+        await new Promise((r) => init.signal?.addEventListener('abort', r));
+        throw new Error('aborted');
+      }
+      if (method === 'sendMessage') sent.push(JSON.parse(String(init.body)));
+      return ok(method === 'getMe' ? { username: 'my_bot' } : true);
+    }) as typeof fetch;
+    const approvals = new Approvals();
+    const hub = new ConnectionHub({ root, secrets, approvals, fetch: fakeFetch, decide: async (id) => approvals.get(id)!, ask: async () => ({ ok: true, text: '' }), log: () => {} });
+    hubs.push(hub);
+    await hub.save({ id: 'phone', name: 'Phone', kind: 'telegram', allowFrom: [11, 22] });
+    expect(await hub.deliver('phone', 'Morning briefing')).toMatch(/2 person/);
+    expect(sent).toEqual([
+      { chat_id: 11, text: 'Morning briefing' },
+      { chat_id: 22, text: 'Morning briefing' },
+    ]);
+    await expect(hub.deliver('nope', 'x')).rejects.toThrow(/no connection/);
+  });
+
   it('splits long replies under the message limit', () => {
     const parts = chunks('a'.repeat(9000));
     expect(parts.length).toBe(3);

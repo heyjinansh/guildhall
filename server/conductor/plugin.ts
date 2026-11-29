@@ -16,6 +16,11 @@
  *   POST /api/connections/<id>/test
  *   GET  /api/connections/<id>/signin   → Google sign-in for a Gmail connection
  *   PUT  /api/connections/google-client body: { json } or { clientId, clientSecret }
+ *   GET  /api/schedules          → schedules with next run and last result
+ *   POST /api/schedules          body: Schedule → create or update
+ *   DELETE /api/schedules/<id>
+ *   POST /api/schedules/<id>/run → run now (202; the result arrives in the list)
+ *   GET  /api/schedules/<id>/runs → recent runs and skips
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
@@ -23,7 +28,8 @@ import { PROVIDERS } from '../../src/core/providers';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, sendError, sendJson } from '../http';
-import { readWorkforceFiles } from '../workforceFiles';
+import { loadWorkforceFromDisk, readWorkforceFiles } from '../workforceFiles';
+import { Scheduler } from './scheduler';
 import { CLI_SPECS, cliAdapter, createAdapters } from './adapters';
 import { isLimitMessage, isUnavailableMessage, parseResetTime } from './limits';
 import { DEFAULT_COOLDOWN_MS } from './router';
@@ -42,7 +48,6 @@ import { ConnError } from '../connections/types';
 import { GUILDHALL_TOOLS } from '../mcp/tools';
 import { GuildDb } from '../data/db';
 import { DATA_TOOL_NAMES, DATA_TOOLS, dataScope, runDataTool } from '../data/tools';
-import { loadWorkforceFromDisk } from '../workforceFiles';
 import { groupThread } from './service';
 import { ChiefOfStaff, CHIEF_ID, CHIEF_TOOLS } from '../assistant/chief';
 import type { ApprovalRequest } from './approvals';
@@ -137,11 +142,22 @@ export function conductorApi(): Plugin {
 
       hub = new ConnectionHub({ root, secrets: defaultSecretStore(root), approvals, ask, decide: decideApproval });
       hub.reload();
-      server.httpServer?.on('close', () => hub.stop());
       const chief = new ChiefOfStaff({
         root, db, router, service, actions, hub, approvals,
         broadcast: (e) => service.broadcast(e),
         mcp: (who) => service.mcpFor(who),
+      });
+      const scheduler = new Scheduler({
+        root,
+        ask,
+        deliver: (id, text) => hub.deliver(id, text),
+        findAgent: (a) => loadWorkforceFromDisk(root).projects.find((p) => p.def.id === a.projectId)?.agents.find((x) => x.id === a.agentId)?.name,
+        isDeliverable: (id) => hub.get(id)?.kind === 'telegram',
+      });
+      scheduler.start();
+      server.httpServer?.on('close', () => {
+        hub.stop();
+        scheduler.stop();
       });
       approvals.onChange((r) =>
         service.broadcast({ type: 'approval', at: Date.now(), id: r.id, status: r.status, projectId: r.projectId, agentId: r.agentId, summary: r.summary }),
@@ -211,6 +227,7 @@ export function conductorApi(): Plugin {
           clearTimeout(debounce);
           debounce = setTimeout(() => {
             hub.reload();
+            scheduler.reload();
             service.broadcast({ type: 'workforce-changed', at: Date.now() });
           }, 150);
         });
@@ -331,6 +348,27 @@ export function conductorApi(): Plugin {
             if (!b.title?.trim()) throw new HttpError(400, 'title is required');
             return sendJson(res, 200, db.addTask({ projectId: m[1], title: b.title.trim(), priority: b.priority, due: b.due ?? null, owner: 'user', createdBy: 'user' }));
           }
+          next();
+        } catch (e) {
+          sendError(res, e);
+        }
+      });
+
+      server.middlewares.use('/api/schedules', async (req: IncomingMessage, res: ServerResponse, next) => {
+        try {
+          const p = new URL(req.url ?? '/', 'http://x').pathname;
+          if (req.method === 'GET' && p === '/') return sendJson(res, 200, scheduler.list());
+          if (req.method === 'POST' && p === '/') return sendJson(res, 200, await scheduler.save(await readJson(req)));
+          const m = p.match(/^\/([a-z0-9-]+)(?:\/(run|runs))?$/);
+          if (m && req.method === 'DELETE' && !m[2]) {
+            await scheduler.remove(m[1]);
+            return sendJson(res, 200, { ok: true });
+          }
+          if (m && req.method === 'POST' && m[2] === 'run') {
+            scheduler.runNow(m[1]).catch((e) => console.warn(`[guildhall] schedule ${m[1]}: ${(e as Error).message}`));
+            return sendJson(res, 202, { started: true });
+          }
+          if (m && req.method === 'GET' && m[2] === 'runs') return sendJson(res, 200, scheduler.runs(m[1]));
           next();
         } catch (e) {
           sendError(res, e);

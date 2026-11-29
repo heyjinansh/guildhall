@@ -268,6 +268,15 @@ export class ConnectionHub {
     });
   }
 
+  /** Send a message from Guildhall itself (e.g. a schedule's result) to a Telegram bot's paired users. */
+  async deliver(connectionId: string, text: string): Promise<string> {
+    const c = this.conns.get(connectionId);
+    if (!c) throw new ConnError(`no connection ${connectionId}`);
+    if (c.def.kind !== 'telegram') throw new ConnError(`${c.def.name} is not a Telegram bot`);
+    const n = await (c.driver as TelegramDriver).sendToPaired(text);
+    return `Sent to ${n} person(s) on ${c.def.name}.`;
+  }
+
   private async notify(r: ApprovalRequest) {
     for (const c of this.conns.values()) {
       if (c.def.kind !== 'telegram') continue;

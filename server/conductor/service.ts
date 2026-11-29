@@ -43,6 +43,8 @@ const CONTEXT_MESSAGES = 12;
 export interface TaskOutcome {
   ok: boolean;
   text: string;
+  /** The AI tool that ran it, when one did. */
+  provider?: ProviderId;
 }
 
 export class ConductorService {
@@ -200,12 +202,12 @@ export class ConductorService {
           this.emit({ type: 'result', at, ...ids, ok: true, text: result.output, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'idle' });
           reply(true, result.output, result.steps);
-          return { ok: true, text: result.output };
+          return { ok: true, text: result.output, provider: result.provider };
         } else if (result.status === 'error') {
           this.emit({ type: 'result', at, ...ids, ok: false, text: result.message, provider: result.provider });
           this.emit({ type: 'status', at, ...ids, status: 'blocked', activity: 'Task failed' });
           reply(false, result.message);
-          return { ok: false, text: result.message };
+          return { ok: false, text: result.message, provider: result.provider };
         } else {
           const text = `None of your AI tools could run this task:\n${explainAttempts(result.attempts, PROVIDER_NAMES)}`;
           this.emit({ type: 'result', at, ...ids, ok: false, text });
