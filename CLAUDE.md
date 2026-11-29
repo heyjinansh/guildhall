@@ -3,7 +3,8 @@
 ## Commits
 - Commit early and often: one small, focused commit per logical change, so any
   change can be reverted on its own with `git revert <sha>`.
-- Before each commit, run `npm run typecheck && npm test && npm run validate`.
+- Before each commit, run `npm run typecheck && npm test && npm run validate && npm run build`
+  (the build catches Vite-only errors that typecheck misses).
 - Push after each commit so the remote always has the latest work.
 - Use clear messages: an imperative summary line plus a short "why" in the body.
 

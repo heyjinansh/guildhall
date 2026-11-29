@@ -6,17 +6,16 @@ export type Mode = 'demo' | 'mine';
 const toFiles = (mods: Record<string, string>): SourceFile[] =>
   Object.entries(mods).map(([path, text]) => ({ path, text }));
 
-const opts = { query: '?raw', import: 'default', eager: true } as const;
-
+// Note: Vite requires import.meta.glob options to be inline object literals.
 export function loadWorkforces(): Record<Mode, Workforce> {
   return {
     mine: buildWorkforce(
-      toFiles(import.meta.glob<string>('/workforce/specialists/*.{yaml,yml}', opts)),
-      toFiles(import.meta.glob<string>('/workforce/projects/*.{yaml,yml}', opts)),
+      toFiles(import.meta.glob<string>('/workforce/specialists/*.{yaml,yml}', { query: '?raw', import: 'default', eager: true })),
+      toFiles(import.meta.glob<string>('/workforce/projects/*.{yaml,yml}', { query: '?raw', import: 'default', eager: true })),
     ),
     demo: buildWorkforce(
-      toFiles(import.meta.glob<string>('/demo/workforce/specialists/*.{yaml,yml}', opts)),
-      toFiles(import.meta.glob<string>('/demo/workforce/projects/*.{yaml,yml}', opts)),
+      toFiles(import.meta.glob<string>('/demo/workforce/specialists/*.{yaml,yml}', { query: '?raw', import: 'default', eager: true })),
+      toFiles(import.meta.glob<string>('/demo/workforce/projects/*.{yaml,yml}', { query: '?raw', import: 'default', eager: true })),
     ),
   };
 }
