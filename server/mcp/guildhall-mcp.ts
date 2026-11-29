@@ -13,7 +13,16 @@ const token = process.env.GUILDHALL_TOKEN ?? '';
 
 const server = new Server({ name: 'guildhall', version: '0.1.0' }, { capabilities: { tools: {} } });
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: GUILDHALL_TOOLS }));
+// Each agent sees Guildhall's own tools plus the connected accounts it was given access to.
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  try {
+    const res = await fetch(`${url}/api/agent/_tools`, { headers: { 'x-guildhall-token': token } });
+    if (res.ok) return { tools: ((await res.json()) as { tools: typeof GUILDHALL_TOOLS }).tools };
+  } catch {
+    /* conductor unreachable: fall back to the built-in list */
+  }
+  return { tools: GUILDHALL_TOOLS };
+});
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   try {

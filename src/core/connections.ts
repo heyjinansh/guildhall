@@ -1,0 +1,93 @@
+/**
+ * Connections: outside accounts (Gmail inboxes, Telegram bots, any MCP server)
+ * that agents can use. One YAML file per connection in workforce/connections/.
+ *
+ * Security model:
+ * - Credentials never reach an agent. Guildhall stores them (macOS Keychain)
+ *   and makes every call on the agent's behalf.
+ * - `access` lists exactly which agents may use a connection.
+ * - `permissions.write` decides what happens when an agent wants to send or
+ *   change something: `off` (never), `ask` (approvals inbox) or `allow`.
+ */
+import { z } from 'zod';
+
+const Id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'ids must be lowercase kebab-case');
+
+/** `project/agent` or `project/*` (every agent in that project). */
+export const AccessEntry = z.string().regex(/^[a-z0-9][a-z0-9-]*\/([a-z0-9][a-z0-9.-]*|\*)$/, 'use "project/agent" or "project/*"');
+
+export const WritePolicy = z.enum(['off', 'ask', 'allow']);
+export type WritePolicy = z.infer<typeof WritePolicy>;
+
+const base = (defaultWrite: WritePolicy) => ({
+  id: Id,
+  name: z.string(),
+  emoji: z.string().optional(),
+  /** Which agents may use this connection. Nobody, until you add them. */
+  access: z.array(AccessEntry).default([]),
+  permissions: z.object({ write: WritePolicy.default(defaultWrite) }).default({}),
+});
+
+export const GmailConnection = z.object({
+  ...base('ask'),
+  kind: z.literal('gmail'),
+  /** The signed-in address (filled in after you connect). */
+  account: z.string().optional(),
+});
+
+export const TelegramConnection = z.object({
+  ...base('allow'),
+  kind: z.literal('telegram'),
+  /** Telegram user ids allowed to talk to this bot. Others are asked to wait for your approval. */
+  allowFrom: z.array(z.number().int()).default([]),
+  /** The agent that answers messages sent to this bot, as "project/agent". */
+  inbox: AccessEntry.optional(),
+  /** Send approval requests here, with buttons, so you can approve from your phone. */
+  notifyApprovals: z.boolean().default(true),
+});
+
+export const McpConnection = z.object({
+  ...base('ask'),
+  kind: z.literal('mcp'),
+  command: z.string(),
+  args: z.array(z.string()).default([]),
+  /** Environment for the server. A value of "secret:NAME" is read from the Keychain. */
+  env: z.record(z.string()).default({}),
+  /** Tools that only read (anything else counts as a write). Tools marked read-only by the server count too. */
+  readTools: z.array(z.string()).default([]),
+});
+
+export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, TelegramConnection, McpConnection]);
+export type Connection = z.infer<typeof ConnectionSchema>;
+export type ConnectionKind = Connection['kind'];
+
+export interface AgentRef {
+  projectId: string;
+  agentId: string;
+}
+
+export const agentKey = (a: AgentRef) => `${a.projectId}/${a.agentId}`;
+
+export function parseAgentKey(s: string): AgentRef | null {
+  const m = s.match(/^([^/]+)\/([^/]+)$/);
+  return m ? { projectId: m[1], agentId: m[2] } : null;
+}
+
+/** Does this connection's access list include the agent? */
+export function hasAccess(c: Pick<Connection, 'access'>, who: AgentRef): boolean {
+  return c.access.some((e) => e === agentKey(who) || e === `${who.projectId}/*`);
+}
+
+/** Tool names agents see: `<connection>__<tool>`. */
+export const TOOL_SEP = '__';
+export const toolName = (connectionId: string, tool: string) => `${connectionId}${TOOL_SEP}${tool}`;
+export function splitToolName(name: string): { connectionId: string; tool: string } | null {
+  const i = name.indexOf(TOOL_SEP);
+  return i > 0 ? { connectionId: name.slice(0, i), tool: name.slice(i + TOOL_SEP.length) } : null;
+}
+
+export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string }> = {
+  gmail: { label: 'Gmail', emoji: '✉️' },
+  telegram: { label: 'Telegram bot', emoji: '💬' },
+  mcp: { label: 'Other (MCP server)', emoji: '🔌' },
+};
