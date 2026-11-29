@@ -61,6 +61,8 @@ Requires Node 20+.
 
 To use real agents, install and sign into at least one of: [Claude Code](https://code.claude.com/docs), [Codex CLI](https://github.com/openai/codex), [Cursor CLI](https://cursor.com/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli). Guildhall never handles your credentials; each tool signs in on its own. Check each provider's terms for automated use.
 
+**New here? Read [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)**: run it, make agents, connect Gmail and a Telegram bot.
+
 ## Set up your own workforce
 
 Your workforce is just YAML in `workforce/` (empty in a fresh fork; the demo
