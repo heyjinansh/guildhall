@@ -16,16 +16,27 @@ Guildhall (and its Telegram bot). To stop it, press `Ctrl+C` in that terminal.
 Everything personal stays on this Mac and out of git: your agents and connections in `workforce/`,
 credentials and memory in `.guildhall/`.
 
-## 2. Make your agents
+## 2. Talk to the Chief of Staff
 
-Click **＋ Create** (or follow the setup wizard). A layout that keeps access tight:
+**My workforce** opens on a chat with the **Chief of Staff**. Tell it what you need in plain words and
+it sets things up for you, for example:
 
-- A **specialist** called e.g. *Email assistant*: the template for how email work is done.
-- A project, e.g. **Inbox**, whose team hires one copy of it per inbox, each with its own id
-  (`as: personal-gmail`, `as: work-gmail`, `as: yahoo`), plus a *Prioritizer* that decides what you see first.
-- The project's generalist pulls their reports together into one briefing.
+- "I need an executive assistant to manage my email and calendar." It hires an **employee**.
+- "My EA should run a project to clear my inbox every morning." It creates a **project** owned by the EA.
+- "Give my EA a separate helper for each inbox." It hires specialists onto the EA's **team**.
+- "Connect my personal Gmail and let only the personal-inbox helper read it." It sets up the account and
+  opens the form for you to sign in.
 
-Each connection (below) is then given to exactly one of those agents.
+How the left side is organised (switch with **By employee / By project**):
+- **Employees** work for you directly (your EA). Each has a **group chat** with you and their team.
+  Hand-offs between agents appear there as messages, so you can see who asked whom for what.
+- **Projects** are goals with a lead and a team, usually owned by an employee.
+- Click any person in a team for a **direct chat** with them; their history is all there.
+- In a group chat, messages go to the lead unless you **@mention** someone (e.g. `@triage`).
+
+The right side shows the live **map** (who's busy), the team's **Tasks & data** (tasks, contacts and
+notes kept in Guildhall's database) and the selected person's **Profile**. Approval requests show up
+in the chats as cards with **Allow / Deny** buttons. Your browser's back and forward buttons work.
 
 ## 3. Connect accounts: 🔌 Connections
 
