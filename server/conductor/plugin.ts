@@ -40,6 +40,11 @@ import { ConnectionHub, describeOutcome } from '../connections/hub';
 import { defaultSecretStore } from '../connections/secrets';
 import { ConnError } from '../connections/types';
 import { GUILDHALL_TOOLS } from '../mcp/tools';
+import { GuildDb } from '../data/db';
+import { DATA_TOOL_NAMES, DATA_TOOLS, dataScope, runDataTool } from '../data/tools';
+import { loadWorkforceFromDisk } from '../workforceFiles';
+import { groupThread } from './service';
+import { ChiefOfStaff, CHIEF_ID, CHIEF_TOOLS } from '../assistant/chief';
 import type { ApprovalRequest } from './approvals';
 import type { TaskOutcome } from './service';
 
@@ -97,11 +102,15 @@ export function conductorApi(): Plugin {
       }
 
       /** Run a task and wait for its answer; if the agent is busy, wait for it (up to 30 min). */
-      async function ask(agent: { projectId: string; agentId: string }, prompt: string): Promise<TaskOutcome> {
+      async function ask(
+        agent: { projectId: string; agentId: string },
+        prompt: string,
+        opts: { from?: string; thread?: string; record?: boolean } = {},
+      ): Promise<TaskOutcome> {
         const deadline = Date.now() + 30 * 60_000;
         for (;;) {
           try {
-            return await (await service.start({ ...agent, prompt })).done;
+            return await (await service.start({ ...agent, prompt, ...opts })).done;
           } catch (e) {
             if (e instanceof HttpError && e.status === 409 && Date.now() < deadline) {
               await sleep(10_000);
@@ -112,9 +121,28 @@ export function conductorApi(): Plugin {
         }
       }
 
+      // Conversations and shared project data.
+      const db = GuildDb.open(root);
+      service.attachThreads(db);
+      db.onMessage((message) => service.broadcast({ type: 'thread-message', at: message.at, message }));
+      server.httpServer?.on('close', () => db.close());
+      // Approval requests also appear in the chats: the project's group chat and your main chat.
+      approvals.onChange((r) => {
+        if (r.status !== 'pending' || r.result) return;
+        const from = r.projectId === '-' ? 'system' : `${r.projectId}/${r.agentId}`;
+        const text = `${r.summary}${r.details ? `\n\n${r.details}` : ''}`;
+        if (r.projectId !== '-') db.addMessage({ thread: groupThread(r.projectId), projectId: r.projectId, from, to: ['user'], kind: 'approval', text, approvalId: r.id });
+        db.addMessage({ thread: 'hall', projectId: null, from, to: ['user'], kind: 'approval', text, approvalId: r.id });
+      });
+
       hub = new ConnectionHub({ root, secrets: defaultSecretStore(root), approvals, ask, decide: decideApproval });
       hub.reload();
       server.httpServer?.on('close', () => hub.stop());
+      const chief = new ChiefOfStaff({
+        root, db, router, service, actions, hub, approvals,
+        broadcast: (e) => service.broadcast(e),
+        mcp: (who) => service.mcpFor(who),
+      });
       approvals.onChange((r) =>
         service.broadcast({ type: 'approval', at: Date.now(), id: r.id, status: r.status, projectId: r.projectId, agentId: r.agentId, summary: r.summary }),
       );
@@ -132,15 +160,23 @@ export function conductorApi(): Plugin {
       server.middlewares.use('/api/agent', async (req: IncomingMessage, res: ServerResponse, next) => {
         try {
           const who = service.identify(req.headers['x-guildhall-token'] as string | undefined);
+          const isChief = who?.projectId === CHIEF_ID.projectId && who.agentId === CHIEF_ID.agentId;
           if (req.method === 'GET' && req.url === '/_tools') {
             if (!who) throw new HttpError(401, 'unknown or expired run token');
-            return sendJson(res, 200, { tools: [...GUILDHALL_TOOLS, ...(await hub.toolsFor(who))] });
+            if (isChief) return sendJson(res, 200, { tools: CHIEF_TOOLS });
+            return sendJson(res, 200, { tools: [...GUILDHALL_TOOLS, ...DATA_TOOLS, ...(await hub.toolsFor(who))] });
           }
           if (req.method !== 'POST') return next();
           if (!who) throw new HttpError(401, 'unknown or expired run token');
           const name = (req.url ?? '').replace(/^\//, '');
           const args = ((await readJson(req)) ?? {}) as Record<string, unknown>;
+          if (isChief) {
+            const t = chief.tools[name];
+            if (!t) throw new HttpError(404, 'unknown tool');
+            return sendJson(res, 200, await t(args));
+          }
           if (hub.owns(name)) return sendJson(res, 200, await hub.call(who, name, args));
+          if (DATA_TOOL_NAMES.has(name)) return sendJson(res, 200, runDataTool(db, loadWorkforceFromDisk(root), who, name, args));
           const tool = tools[name];
           if (!tool) throw new HttpError(404, 'unknown tool');
           const result = await tool(who, args);
@@ -224,6 +260,79 @@ export function conductorApi(): Plugin {
           next();
         } catch (e) {
           if (e instanceof ConnError) return sendError(res, new HttpError(400, e.message));
+          sendError(res, e);
+        }
+      });
+
+      // Conversations: list, read, and post as the user.
+      server.middlewares.use('/api/threads', async (req: IncomingMessage, res: ServerResponse, next) => {
+        try {
+          const url = new URL(req.url ?? '/', 'http://x');
+          if (req.method === 'GET' && url.pathname === '/') return sendJson(res, 200, db.threads());
+          const m = url.pathname.match(/^\/(.+)$/);
+          if (!m) return next();
+          const thread = decodeURIComponent(m[1]);
+          if (req.method === 'GET') return sendJson(res, 200, db.thread(thread, Number(url.searchParams.get('limit')) || 200));
+          if (req.method === 'POST') {
+            const { text } = (await readJson(req)) as { text: string };
+            if (!text?.trim()) throw new HttpError(400, 'message is empty');
+            return sendJson(res, 202, await postAsUser(thread, text.trim()));
+          }
+          next();
+        } catch (e) {
+          sendError(res, e);
+        }
+      });
+
+      /** You post in a chat: the Chief of Staff, a group chat (generalist, or whoever you @mention), or a direct chat. */
+      async function postAsUser(thread: string, text: string) {
+        if (thread === 'hall') return chief.post(text);
+        const wf = loadWorkforceFromDisk(root);
+        const group = thread.match(/^group:([a-z0-9-]+)$/);
+        const dm = thread.match(/^dm:([a-z0-9-]+)\/([a-z0-9.-]+)$/);
+        const project = wf.projects.find((p) => p.def.id === (group?.[1] ?? dm?.[1]));
+        if (!project) throw new HttpError(404, `no conversation ${thread}`);
+        let targets: string[];
+        if (dm) {
+          if (!project.agents.some((a) => a.id === dm[2])) throw new HttpError(404, `no agent ${dm[2]}`);
+          targets = [dm[2]];
+        } else {
+          // @mentions pick who answers; otherwise the generalist does.
+          const mentioned = [...text.matchAll(/@([a-z0-9][a-z0-9.-]*)/gi)].map((x) => x[1].toLowerCase());
+          targets = project.agents.filter((a) => mentioned.includes(a.id) || mentioned.includes(a.name.toLowerCase().replace(/\s+/g, '-'))).map((a) => a.id);
+          if (!targets.length) targets = ['generalist'];
+        }
+        db.addMessage({ thread, projectId: project.def.id, from: 'user', to: targets.map((a) => `${project.def.id}/${a}`), kind: 'message', text });
+        for (const agentId of targets) {
+          void ask({ projectId: project.def.id, agentId }, text, { thread, record: false });
+        }
+        return { accepted: true, to: targets };
+      }
+
+      // Shared project data, as tables.
+      server.middlewares.use('/api/data', async (req: IncomingMessage, res: ServerResponse, next) => {
+        try {
+          const url = new URL(req.url ?? '/', 'http://x');
+          const m = url.pathname.match(/^\/([a-z0-9-]+)(?:\/tasks\/([\w-]+))?$/);
+          if (!m) return next();
+          const wf = loadWorkforceFromDisk(root);
+          if (!wf.projects.some((p) => p.def.id === m[1])) throw new HttpError(404, `no project ${m[1]}`);
+          const scope = dataScope(wf, m[1]).write;
+          if (req.method === 'GET' && !m[2]) {
+            return sendJson(res, 200, { tasks: db.tasks(scope, { includeDone: url.searchParams.get('done') === '1' }), contacts: db.contacts([m[1]]), notes: db.notes([m[1]]) });
+          }
+          if (req.method === 'POST' && m[2]) {
+            const t = db.getTask(m[2]);
+            if (!t || !scope.includes(t.projectId)) throw new HttpError(404, `no task ${m[2]}`);
+            return sendJson(res, 200, db.updateTask(t.id, (await readJson(req)) as never));
+          }
+          if (req.method === 'POST' && !m[2]) {
+            const b = (await readJson(req)) as { title: string; priority?: number; due?: string };
+            if (!b.title?.trim()) throw new HttpError(400, 'title is required');
+            return sendJson(res, 200, db.addTask({ projectId: m[1], title: b.title.trim(), priority: b.priority, due: b.due ?? null, owner: 'user', createdBy: 'user' }));
+          }
+          next();
+        } catch (e) {
           sendError(res, e);
         }
       });
