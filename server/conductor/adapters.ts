@@ -16,6 +16,7 @@ import { isLimitMessage } from './limits';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AdapterResult, McpLaunch, ProviderAdapter, TaskRequest } from './router';
+import { ClaudeStream } from './streamJson';
 
 interface CliSpec {
   id: ProviderId;
@@ -24,6 +25,8 @@ interface CliSpec {
   args(task: TaskRequest): string[];
   /** Write any per-run config files into the working directory before starting. */
   prepare?(task: TaskRequest): Promise<void>;
+  /** Output is Claude Code stream-json: parse it into steps (thinking, tools, text). */
+  streamJson?: boolean;
 }
 
 const mcpServers = (m: McpLaunch) => ({ mcpServers: { guildhall: { command: m.command, args: m.args, env: m.env } } });
@@ -42,11 +45,13 @@ const withInstructions = (t: TaskRequest) => (t.instructions ? `${t.instructions
 export const CLI_SPECS: Record<ProviderId, CliSpec> = {
   'claude-code': {
     id: 'claude-code',
+    streamJson: true,
     // In print mode, tools that need permission are refused rather than prompted, which is the
     // safe default for unattended agents.
     // --mcp-config and --allowedTools take several values, so they go last.
     args: (t) => [
-      '-p', t.prompt, '--output-format', 'text',
+      // stream-json shows the agent's thinking and tool calls as they happen.
+      '-p', t.prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       ...(t.instructions ? ['--append-system-prompt', t.instructions] : []),
       ...(t.mcp ? ['--mcp-config', JSON.stringify(mcpServers(t.mcp)), '--allowedTools', 'mcp__guildhall'] : []),
     ],
@@ -85,11 +90,12 @@ export function cliAdapter(spec: CliSpec, opts: { timeoutMs?: number } = {}): Pr
   const bin = spec.bin ?? binFor(spec.id);
   return {
     id: spec.id,
-    async run(task, onOutput, signal) {
+    async run(task, onOutput, signal, onStep) {
       await spec.prepare?.(task).catch(() => {});
       return new Promise<AdapterResult>((resolve) => {
         let stdout = '';
         let stderr = '';
+        const stream = spec.streamJson ? new ClaudeStream() : undefined;
         let settled = false;
         const done = (r: AdapterResult) => {
           if (!settled) {
@@ -109,11 +115,21 @@ export function cliAdapter(spec: CliSpec, opts: { timeoutMs?: number } = {}): Pr
         });
         child.stdout.on('data', (d: Buffer) => {
           stdout += d;
-          onOutput?.(d.toString());
+          if (!stream) return onOutput?.(d.toString());
+          const before = stream.textSoFar.length;
+          for (const u of stream.push(d.toString())) onStep?.(u);
+          if (stream.textSoFar.length > before) onOutput?.(stream.textSoFar.slice(before));
         });
         child.stderr.on('data', (d: Buffer) => (stderr += d));
         child.on('error', (e) => done({ kind: 'failed', message: `could not start ${bin}: ${e.message}`, exitCode: null }));
         child.on('close', (code) => {
+          if (stream) {
+            for (const u of stream.end()) onStep?.(u);
+            const final = stream.final;
+            const text = (final?.text ?? stream.textSoFar).trim();
+            if (code === 0 && final && !final.isError && !(text.length < 300 && isLimitMessage(text))) return done({ kind: 'ok', output: text, steps: stream.all() });
+            return done({ kind: 'failed', message: tail([stderr.trim(), text].filter(Boolean).join('\n')) || `exit code ${code}`, exitCode: code });
+          }
           const out = stdout.trim();
           // Some CLIs exit 0 but print only a limit notice; treat a short notice as a limit.
           if (code === 0 && !(out.length < 300 && isLimitMessage(out))) return done({ kind: 'ok', output: out });

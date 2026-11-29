@@ -44,8 +44,19 @@ describe('cli adapter', () => {
 
   it('builds Claude Code args with the system prompt flag', () => {
     expect(CLI_SPECS['claude-code'].args({ prompt: 'do it', instructions: 'You are X' })).toEqual([
-      '-p', 'do it', '--output-format', 'text', '--append-system-prompt', 'You are X',
+      '-p', 'do it', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', 'You are X',
     ]);
     expect(CLI_SPECS.codex.args({ prompt: 'do it', instructions: 'You are X' })[1]).toMatch(/You are X[\s\S]*Task:\ndo it/);
+  });
+
+  it('reads Claude Code stream-json: steps live, the final answer as output', async () => {
+    const fixture = await fs.readFile(path.join(import.meta.dirname, 'fixtures/claude-stream.jsonl'), 'utf8');
+    const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'gh-stream-')), 'out.jsonl');
+    await fs.writeFile(file, fixture);
+    const bin = await fakeCli(`process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}, 'utf8'))`);
+    const steps: unknown[] = [];
+    const r = await cliAdapter({ ...CLI_SPECS['claude-code'], bin }).run({ prompt: 'x' }, undefined, undefined, (u) => steps.push(u));
+    expect(r).toMatchObject({ kind: 'ok', output: expect.stringContaining('391'), steps: [expect.objectContaining({ kind: 'tool', title: 'Bash', result: '391' })] });
+    expect(steps.length).toBeGreaterThan(3);
   });
 });

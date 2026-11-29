@@ -69,6 +69,8 @@ export type RunEvent =
   | { type: 'workforce-changed'; at: number }
   /** A message was added to a conversation (your chats, group chats, agent hand-offs). */
   | { type: 'thread-message'; at: number; message: ChatMessage }
+  /** A live step of an agent's process: thinking, a tool call, its result. Chief of Staff uses projectId "_hall". */
+  | { type: 'step'; at: number; projectId: string; agentId: string; update: StepUpdate }
   /** The Chief of Staff started or finished thinking. */
   | { type: 'chief'; at: number; status: 'thinking' | 'idle' }
   /** The Chief of Staff asked the app to show something (a panel, an employee, a project). */
@@ -86,6 +88,28 @@ export interface ChatMessage {
   kind: 'message' | 'task' | 'result' | 'error' | 'approval' | 'system';
   text: string;
   approvalId?: string;
+  /** How the agent got to this reply: thinking, tool calls and results. */
+  steps?: Step[];
+}
+
+/** One step of an agent's process, as Claude Code shows it. */
+export interface Step {
+  id: string;
+  kind: 'thinking' | 'text' | 'tool';
+  /** Tool name, for tool steps. */
+  title?: string;
+  /** Thinking / text so far, or the tool's inputs. */
+  text: string;
+  /** What the tool returned (shortened). */
+  result?: string;
+  error?: boolean;
+  done?: boolean;
+}
+
+/** A change to one step: merge the fields, or append `text` when `append` is set. */
+export interface StepUpdate {
+  step: Partial<Step> & { id: string };
+  append?: boolean;
 }
 
 export type Listener = (e: RuntimeEvent) => void;

@@ -2,6 +2,7 @@
  * Routes a task to the user's first available provider, in their preference
  * order, and fails over when a provider runs out of usage.
  */
+import type { Step, StepUpdate } from './streamJson';
 import { normaliseOrder, ProviderId, ProviderPrefs } from '../../src/core/providers';
 import type { Ledger } from './ledger';
 import { isLimitMessage, isUnavailableMessage, parseResetTime } from './limits';
@@ -28,19 +29,21 @@ export interface McpLaunch {
 
 /** What an adapter reports back after running a task. */
 export type AdapterResult =
-  | { kind: 'ok'; output: string }
+  | { kind: 'ok'; output: string; steps?: Step[] }
   | { kind: 'failed'; message: string; exitCode?: number | null };
 
 export interface ProviderAdapter {
   id: ProviderId;
-  run(task: TaskRequest, onOutput?: (chunk: string) => void, signal?: AbortSignal): Promise<AdapterResult>;
+  run(task: TaskRequest, onOutput?: (chunk: string) => void, signal?: AbortSignal, onStep?: (u: StepUpdate) => void): Promise<AdapterResult>;
 }
 
 export type RouterEvent =
   | { type: 'attempt'; provider: ProviderId; task: TaskRequest }
   | { type: 'limited'; provider: ProviderId; until: number; message: string; task: TaskRequest }
   | { type: 'unavailable'; provider: ProviderId; message: string; task: TaskRequest }
-  | { type: 'output'; provider: ProviderId; chunk: string; task: TaskRequest };
+  | { type: 'output'; provider: ProviderId; chunk: string; task: TaskRequest }
+  /** The agent's process as it happens: thinking, tool calls and results. */
+  | { type: 'step'; provider: ProviderId; update: StepUpdate; task: TaskRequest };
 
 /** What happened with each provider a task tried, so failures can be explained precisely. */
 export interface Attempt {
@@ -52,7 +55,7 @@ export interface Attempt {
 }
 
 export type RouteResult =
-  | { status: 'ok'; provider: ProviderId; output: string; tried: ProviderId[]; attempts: Attempt[] }
+  | { status: 'ok'; provider: ProviderId; output: string; steps?: Step[]; tried: ProviderId[]; attempts: Attempt[] }
   | { status: 'error'; provider: ProviderId; message: string; tried: ProviderId[]; attempts: Attempt[] }
   | { status: 'no-provider'; tried: ProviderId[]; nextAvailableAt?: number; attempts: Attempt[] };
 
@@ -98,13 +101,18 @@ export class Router {
       tried.push(id);
       onEvent?.({ type: 'attempt', provider: id, task });
       const started = this.now();
-      const res = await adapter.run(task, (chunk) => onEvent?.({ type: 'output', provider: id, chunk, task }), signal);
+      const res = await adapter.run(
+        task,
+        (chunk) => onEvent?.({ type: 'output', provider: id, chunk, task }),
+        signal,
+        (update) => onEvent?.({ type: 'step', provider: id, update, task }),
+      );
       const base = { at: this.now(), provider: id, projectId: task.projectId, agentId: task.agentId, ms: this.now() - started };
 
       if (res.kind === 'ok') {
         this.ledger.record({ ...base, outcome: 'ok' });
         attempts.push({ provider: id, outcome: 'ok' });
-        return { status: 'ok', provider: id, output: res.output, tried, attempts };
+        return { status: 'ok', provider: id, output: res.output, steps: res.steps, tried, attempts };
       }
       if (isLimitMessage(res.message)) {
         const until = parseResetTime(res.message, this.now()) ?? this.now() + DEFAULT_COOLDOWN_MS;
