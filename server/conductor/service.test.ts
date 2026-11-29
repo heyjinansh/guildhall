@@ -88,3 +88,23 @@ describe('conductor service', () => {
     expect(events.find((e) => e.type === 'result')).toMatchObject({ ok: false, text: expect.stringMatching(/No AI tools are available/) });
   });
 });
+
+describe('chief of staff', () => {
+  it('plans through the router with both catalogs, outside any vault', async () => {
+    const root = await workspace();
+    const seen: TaskRequest[] = [];
+    const reply = JSON.stringify({ project: { name: 'Paint the house' }, generalist: { name: 'House Lead' }, specialists: [{ source: 'existing', id: 'drafter' }] });
+    const svc = new ConductorService(root, new Router({ codex: adapter('codex', { kind: 'ok', output: reply }, seen) }, new Ledger(), () => ProviderPrefsSchema.parse({})));
+    const { plan, provider } = await svc.plan('paint my house');
+    expect(provider).toBe('codex');
+    expect(plan.specialists[0].id).toBe('drafter');
+    expect(seen[0].prompt).toContain('paint my house');
+    expect(seen[0].cwd).toBe(path.join(root, '.guildhall/chief-of-staff'));
+  });
+
+  it('reports a malformed plan', async () => {
+    const root = await workspace();
+    const svc = new ConductorService(root, new Router({ codex: adapter('codex', { kind: 'ok', output: 'no idea' }) }, new Ledger(), () => ProviderPrefsSchema.parse({})));
+    await expect(svc.plan('paint my house')).rejects.toThrow(/did not return a plan/);
+  });
+});

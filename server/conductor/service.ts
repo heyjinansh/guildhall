@@ -3,7 +3,10 @@
  * prepares its project vault, routes the task through the user's AI tools,
  * and broadcasts RuntimeEvents to every connected browser.
  */
-import { PROVIDERS } from '../../src/core/providers';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { buildPlannerPrompt, CHIEF_OF_STAFF, parsePlan, Plan, toCatalog } from '../../src/core/planner';
+import { PROVIDERS, ProviderId } from '../../src/core/providers';
 import type { RuntimeEvent } from '../../src/runtime/types';
 import { HttpError } from '../http';
 import { loadWorkforceFromDisk } from '../workforceFiles';
@@ -33,6 +36,33 @@ export class ConductorService {
 
   private emit(e: RuntimeEvent) {
     for (const l of this.listeners) l(e);
+  }
+
+  /**
+   * Ask the built-in Chief of Staff to propose a workforce for a goal. Runs in
+   * its own folder, with no access to any project vault.
+   */
+  async plan(goal: string): Promise<{ plan: Plan; provider: ProviderId }> {
+    if (!goal?.trim()) throw new HttpError(400, 'describe what you want to get done');
+    const mine = loadWorkforceFromDisk(this.root);
+    const library = loadWorkforceFromDisk(this.root, 'demo/workforce');
+    const cwd = path.join(this.root, '.guildhall', 'chief-of-staff');
+    await fs.mkdir(cwd, { recursive: true });
+    const result = await this.router.route({
+      prompt: buildPlannerPrompt(goal.trim(), toCatalog(mine.specialists.values()), toCatalog(library.specialists.values())),
+      cwd,
+      agentId: 'chief-of-staff',
+      instructions: `You are the ${CHIEF_OF_STAFF.name}. ${CHIEF_OF_STAFF.role}. Reply with JSON only.`,
+    });
+    if (result.status === 'ok') {
+      try {
+        return { plan: parsePlan(result.output), provider: result.provider };
+      } catch (e) {
+        throw new HttpError(502, (e as Error).message);
+      }
+    }
+    if (result.status === 'error') throw new HttpError(502, result.message);
+    throw new HttpError(503, result.tried.length ? 'All your AI tools are out of usage right now.' : 'No AI tools are available. Set one up under AI tools.');
   }
 
   /** Start a task; returns once it has been accepted. Progress arrives as events. */

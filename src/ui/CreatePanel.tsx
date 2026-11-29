@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { api, CreateResult } from '../core/api';
 import type { Workforce } from '../core/workforce';
+import type { Specialist } from '../core/schema';
+import { ChiefOfStaff } from './ChiefOfStaff';
 
-type Tab = 'specialist' | 'variant' | 'project';
+type Tab = 'chief' | 'specialist' | 'variant' | 'project';
 
 const slug = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -11,12 +13,14 @@ const csv = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 interface Props {
   workforce: Workforce;
+  /** Starter library the Chief of Staff can copy from. */
+  library: Map<string, Specialist>;
   onClose: () => void;
   initialTab?: Tab;
 }
 
 /** Create specialists, variants of specialists, and projects (with their generalist). */
-export function CreatePanel({ workforce, onClose, initialTab = 'specialist' }: Props) {
+export function CreatePanel({ workforce, library, onClose, initialTab = 'chief' }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [result, setResult] = useState<CreateResult | null>(null);
 
@@ -27,15 +31,16 @@ export function CreatePanel({ workforce, onClose, initialTab = 'specialist' }: P
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Create">
         <header>
           <nav className="tabs">
-            {(['specialist', 'variant', 'project'] as Tab[]).map((t) => (
+            {(['chief', 'specialist', 'variant', 'project'] as Tab[]).map((t) => (
               <button key={t} className={t === tab ? 'active' : ''} onClick={() => { setTab(t); setResult(null); }}>
-                {t === 'specialist' ? 'Specialist' : t === 'variant' ? 'Variant of specialist' : 'Project + generalist'}
+                {t === 'chief' ? '🗂️ Ask Chief of Staff' : t === 'specialist' ? 'Specialist' : t === 'variant' ? 'Variant' : 'Project'}
               </button>
             ))}
           </nav>
           <button className="ghost" onClick={onClose} aria-label="Close">✕</button>
         </header>
         <div className="modal-body">
+          {tab === 'chief' && <ChiefOfStaff mine={workforce.specialists} library={library} />}
           {tab === 'specialist' && <SpecialistForm workforce={workforce} onDone={done} />}
           {tab === 'variant' && <VariantForm workforce={workforce} onDone={done} />}
           {tab === 'project' && <ProjectForm workforce={workforce} onDone={done} />}

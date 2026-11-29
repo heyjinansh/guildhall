@@ -199,3 +199,20 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 @keyframes blink { 50% { opacity: 0; } }
 .provider-badge rect { fill: #1a1400; stroke: var(--accent); }
 .provider-badge text { fill: var(--accent); font-size: 10px; font-weight: 600; }
+
+/* Chief of Staff */
+.cos { display: flex; flex-direction: column; gap: 10px; }
+.cos-head { display: flex; gap: 10px; align-items: center; }
+.cos textarea { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.cos > .primary-sm { align-self: flex-start; }
+.cos-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+.proposal { border-top: 1px solid var(--line); padding-top: 8px; }
+.proposal h3 { margin-top: 12px; }
+.proposal p { margin: 4px 0; }
+.proposal-specialists { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.proposal-specialists label { display: flex; gap: 8px; align-items: flex-start; }
+.source { font-size: 11px; margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.source-existing { color: var(--ok); }
+.source-library { color: #7aa2ff; }
+.source-new { color: var(--accent); }

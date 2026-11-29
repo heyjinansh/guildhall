@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '../core/api';
 import type { Specialist } from '../core/schema';
 import { buildStarterProject, specialistsToCopy, StarterPick } from '../core/starter';
+import { ChiefOfStaff } from './ChiefOfStaff';
 import { ProvidersEditor } from './ProvidersEditor';
 
 interface Props {
@@ -15,11 +16,13 @@ interface Props {
   onOpenDemo: () => void;
 }
 
-const STEPS = ['Welcome', 'AI tools', 'Project', 'Team', 'Create'];
+const STEPS = ['Welcome', 'AI tools', 'Plan', 'Team', 'Create'];
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 export function Onboarding({ library, onOpenDemo }: Props) {
   const [step, setStep] = useState(0);
+  // Default path: describe a goal and let the Chief of Staff propose the workforce.
+  const [planWithChief, setPlanWithChief] = useState(true);
   const [project, setProject] = useState({ name: '', summary: '', spec: '', generalist: '', goals: '' });
   const [team, setTeam] = useState<StarterPick[]>([]);
   const [status, setStatus] = useState<{ busy: boolean; log: string[]; error?: string }>({ busy: false, log: [] });
@@ -77,11 +80,11 @@ export function Onboarding({ library, onOpenDemo }: Props) {
         {step === 0 && (
           <section>
             <h2>Set up your workforce</h2>
-            <p>Three quick steps and your agents are ready to work:</p>
+            <p>Three steps and your agents are ready to work:</p>
             <ol className="intro-steps">
               <li><strong>Connect your AI tools:</strong> the Claude, ChatGPT, Cursor or Gemini subscriptions you already have.</li>
-              <li><strong>Describe your first project:</strong> its generalist will own the spec and keep everyone aligned.</li>
-              <li><strong>Pick specialists:</strong> start from ready-made ones and customise them later.</li>
+              <li><strong>Tell your Chief of Staff what you want to get done.</strong> It proposes the generalist who will run it and the specialists you need.</li>
+              <li><strong>Review and accept.</strong> Or set everything up by hand; you can customise it all later.</li>
             </ol>
             <div className="wizard-nav">
               <button className="ghost" onClick={onOpenDemo}>Explore the demo first</button>
@@ -101,9 +104,21 @@ export function Onboarding({ library, onOpenDemo }: Props) {
           </section>
         )}
 
-        {step === 2 && (
+        {step === 2 && planWithChief && (
+          <section>
+            <h2>Plan your first project</h2>
+            <ChiefOfStaff mine={new Map()} library={library} />
+            <div className="wizard-nav">
+              <button className="ghost" onClick={() => setStep(1)}>Back</button>
+              <button className="ghost" onClick={() => setPlanWithChief(false)}>Set it up by hand instead</button>
+            </div>
+          </section>
+        )}
+
+        {step === 2 && !planWithChief && (
           <section>
             <h2>Your first project</h2>
+            <p><button className="ghost" onClick={() => setPlanWithChief(true)}>🗂️ Let the Chief of Staff plan it instead</button></p>
             <p className="muted">Every project has one generalist: the agent who knows this project inside out.</p>
             <label className="field"><span>Project name</span><input value={project.name} onChange={set('name')} placeholder="e.g. Harbor Bridge, Launch my podcast, Personal admin" autoFocus /></label>
             <label className="field"><span>One-line summary</span><input value={project.summary} onChange={set('summary')} /></label>

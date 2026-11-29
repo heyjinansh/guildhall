@@ -181,7 +181,7 @@ export function App() {
           </div>
         </div>
       )}
-      {creating && <CreatePanel workforce={workforce} onClose={() => setCreating(false)} />}
+      {creating && <CreatePanel workforce={workforce} library={workforces.demo.specialists} onClose={() => setCreating(false)} />}
     </div>
   );
 }

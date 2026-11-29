@@ -6,6 +6,7 @@
  *   GET  /api/runtime/events     → Server-Sent Events stream of RuntimeEvents
  *   POST /api/runtime/tasks      body: { projectId, agentId, prompt }
  *   GET  /api/runtime/usage      → usage ledger
+ *   POST /api/runtime/plan       body: { goal } → Chief of Staff's proposed workforce
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
@@ -66,6 +67,10 @@ export function conductorApi(): Plugin {
             return sendJson(res, 202, { accepted: true });
           }
           if (req.method === 'GET' && req.url === '/usage') return sendJson(res, 200, ledger.snapshot());
+          if (req.method === 'POST' && req.url === '/plan') {
+            const { goal } = (await readJson(req)) as { goal: string };
+            return sendJson(res, 200, await service.plan(goal));
+          }
           next();
         } catch (e) {
           sendError(res, e);
