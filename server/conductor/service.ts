@@ -10,7 +10,9 @@ import { PROVIDERS, ProviderId } from '../../src/core/providers';
 import type { RuntimeEvent } from '../../src/runtime/types';
 import { HttpError } from '../http';
 import { loadWorkforceFromDisk } from '../workforceFiles';
-import type { Router } from './router';
+import { randomBytes } from 'node:crypto';
+import type { Identity } from './actions';
+import type { McpLaunch, Router } from './router';
 import { agentInstructions, ensureVault } from './vault';
 
 export interface TaskInput {
@@ -22,12 +24,31 @@ export interface TaskInput {
 export class ConductorService {
   private listeners = new Set<(e: RuntimeEvent) => void>();
   private busy = new Set<string>();
+  /** Per-run tokens: an agent's MCP calls are attributed to exactly one project/agent. */
+  private tokens = new Map<string, Identity>();
 
   constructor(
     private root: string,
     private router: Router,
     private now: () => number = Date.now,
+    /** How to launch the Guildhall MCP server; omit to run agents without Guildhall tools. */
+    private mcp?: { command: string; args: string[]; url: () => string },
   ) {}
+
+  /** Who is calling, from a run token (undefined if the token is unknown or expired). */
+  identify(token: string | undefined): Identity | undefined {
+    return token ? this.tokens.get(token) : undefined;
+  }
+
+  private mcpFor(who: Identity): { launch?: McpLaunch; release: () => void } {
+    if (!this.mcp) return { release: () => {} };
+    const token = randomBytes(24).toString('hex');
+    this.tokens.set(token, who);
+    return {
+      launch: { command: this.mcp.command, args: this.mcp.args, env: { GUILDHALL_URL: this.mcp.url(), GUILDHALL_TOKEN: token } },
+      release: () => this.tokens.delete(token),
+    };
+  }
 
   subscribe(fn: (e: RuntimeEvent) => void) {
     this.listeners.add(fn);
@@ -86,11 +107,19 @@ export class ConductorService {
     this.emit({ type: 'task', at: this.now(), ...ids, prompt });
     this.emit({ type: 'status', at: this.now(), ...ids, status: 'thinking', activity: 'Picking an AI tool' });
 
+    const tools = this.mcpFor(ids);
     const done = (async () => {
       try {
         const cwd = await ensureVault(this.root, project);
         const result = await this.router.route(
-          { prompt, cwd, ...ids, specialistId: agent.templateId ?? undefined, instructions: agentInstructions(project, agent) },
+          {
+            prompt,
+            cwd,
+            ...ids,
+            specialistId: agent.templateId ?? undefined,
+            instructions: agentInstructions(project, agent, !!tools.launch),
+            mcp: tools.launch,
+          },
           (e) => {
             const at = this.now();
             if (e.type === 'attempt') {
@@ -125,6 +154,7 @@ export class ConductorService {
         this.emit({ type: 'status', at: this.now(), ...ids, status: 'blocked', activity: 'Task failed' });
       } finally {
         this.busy.delete(key);
+        tools.release();
       }
     })();
     return { accepted: true, done };

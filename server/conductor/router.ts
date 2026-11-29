@@ -16,6 +16,14 @@ export interface TaskRequest {
   specialistId?: string;
   /** System-level instructions: the agent's role, voice and memory pointers. */
   instructions?: string;
+  /** The Guildhall MCP server to give the CLI for this run (lets agents hire, delegate, read vaults). */
+  mcp?: McpLaunch;
+}
+
+export interface McpLaunch {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
 }
 
 /** What an adapter reports back after running a task. */

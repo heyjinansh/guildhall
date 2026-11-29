@@ -54,7 +54,7 @@ export async function ensureVault(root: string, project: ResolvedProject): Promi
 }
 
 /** The system-level instructions for one agent. */
-export function agentInstructions(project: ResolvedProject, agent: AgentInstance): string {
+export function agentInstructions(project: ResolvedProject, agent: AgentInstance, hasTools = false): string {
   const d = project.def;
   const parts = [
     `You are ${agent.name}, ${agent.kind === 'generalist' ? 'the generalist who owns' : `${agent.role} on`} the "${d.name}" project.`,
@@ -62,6 +62,13 @@ export function agentInstructions(project: ResolvedProject, agent: AgentInstance
   ];
   if (agent.kind === 'generalist') {
     parts.push(`You own the project spec and goals (see AGENTS.md) and keep every specialist aligned with them.`);
+  }
+  if (hasTools && agent.kind === 'generalist') {
+    parts.push(
+      `You have Guildhall tools. Use describe_project and list_specialists to see what you have. When work needs a specialist, hire_specialist (a replica of an existing specialist, made for this project) and delegate_task to it rather than doing specialist work yourself. If part of the work deserves its own focus, create_subproject. If no existing specialist fits, propose_specialist; the user approves new kinds. Use read_vault for other projects' information; the user approves anything outside this project tree.`,
+    );
+  } else if (hasTools) {
+    parts.push(`You have Guildhall tools: describe_project, delegate_task (to your own sub-team) and read_vault.`);
   }
   if (agent.voice) parts.push(`Voice: ${agent.voice}`);
   if (agent.instructions) parts.push(agent.instructions);

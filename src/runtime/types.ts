@@ -55,6 +55,16 @@ export type RunEvent =
   | { type: 'output'; at: number; projectId: string; agentId: string; chunk: string }
   /** The task finished. */
   | { type: 'result'; at: number; projectId: string; agentId: string; ok: boolean; text: string; provider?: ProviderId }
+  /** An agent asked for something that needs the user's approval, or a request was decided. */
+  | {
+      type: 'approval';
+      at: number;
+      id: string;
+      status: 'pending' | 'approved' | 'denied';
+      projectId: string;
+      agentId: string;
+      summary: string;
+    }
   /** Files in workforce/ changed (by an agent or by hand); the UI should reload them. */
   | { type: 'workforce-changed'; at: number };
 

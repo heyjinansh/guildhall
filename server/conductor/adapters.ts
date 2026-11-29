@@ -13,13 +13,27 @@ import { spawn } from 'node:child_process';
 import type { ProviderId } from '../../src/core/providers';
 import { binFor } from './bins';
 import { isLimitMessage } from './limits';
-import type { AdapterResult, ProviderAdapter, TaskRequest } from './router';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { AdapterResult, McpLaunch, ProviderAdapter, TaskRequest } from './router';
 
 interface CliSpec {
   id: ProviderId;
   bin?: string;
   /** Build argv for a task. */
   args(task: TaskRequest): string[];
+  /** Write any per-run config files into the working directory before starting. */
+  prepare?(task: TaskRequest): Promise<void>;
+}
+
+const mcpServers = (m: McpLaunch) => ({ mcpServers: { guildhall: { command: m.command, args: m.args, env: m.env } } });
+const toml = (v: unknown): string =>
+  Array.isArray(v) ? `[${v.map(toml).join(', ')}]` : typeof v === 'object' && v ? `{ ${Object.entries(v).map(([k, x]) => `${k} = ${toml(x)}`).join(', ')} }` : JSON.stringify(v);
+
+async function writeJson(dir: string, rel: string, data: unknown) {
+  const file = path.join(dir, rel);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify(data, null, 2));
 }
 
 /** CLIs without a system-prompt flag get the instructions prepended to the prompt. */
@@ -30,11 +44,38 @@ export const CLI_SPECS: Record<ProviderId, CliSpec> = {
     id: 'claude-code',
     // In print mode, tools that need permission are refused rather than prompted, which is the
     // safe default for unattended agents.
-    args: (t) => ['-p', t.prompt, '--output-format', 'text', ...(t.instructions ? ['--append-system-prompt', t.instructions] : [])],
+    // --mcp-config and --allowedTools take several values, so they go last.
+    args: (t) => [
+      '-p', t.prompt, '--output-format', 'text',
+      ...(t.instructions ? ['--append-system-prompt', t.instructions] : []),
+      ...(t.mcp ? ['--mcp-config', JSON.stringify(mcpServers(t.mcp)), '--allowedTools', 'mcp__guildhall'] : []),
+    ],
   },
-  codex: { id: 'codex', args: (t) => ['exec', withInstructions(t)] },
-  cursor: { id: 'cursor', args: (t) => ['-p', withInstructions(t), '--output-format', 'text'] },
-  gemini: { id: 'gemini', args: (t) => ['-p', withInstructions(t)] },
+  // Codex reads MCP servers from config; -c overrides it for this run (unverified).
+  codex: {
+    id: 'codex',
+    args: (t) => [
+      ...(t.mcp
+        ? ['-c', `mcp_servers.guildhall.command=${toml(t.mcp.command)}`, '-c', `mcp_servers.guildhall.args=${toml(t.mcp.args)}`, '-c', `mcp_servers.guildhall.env=${toml(t.mcp.env)}`]
+        : []),
+      'exec', withInstructions(t),
+    ],
+  },
+  // Cursor and Gemini read project-level MCP config from the working directory (unverified).
+  cursor: {
+    id: 'cursor',
+    args: (t) => ['-p', withInstructions(t), '--output-format', 'text'],
+    prepare: async (t) => {
+      if (t.mcp && t.cwd) await writeJson(t.cwd, '.cursor/mcp.json', mcpServers(t.mcp));
+    },
+  },
+  gemini: {
+    id: 'gemini',
+    args: (t) => ['-p', withInstructions(t)],
+    prepare: async (t) => {
+      if (t.mcp && t.cwd) await writeJson(t.cwd, '.gemini/settings.json', mcpServers(t.mcp));
+    },
+  },
 };
 
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -44,7 +85,8 @@ export function cliAdapter(spec: CliSpec, opts: { timeoutMs?: number } = {}): Pr
   const bin = spec.bin ?? binFor(spec.id);
   return {
     id: spec.id,
-    run(task, onOutput, signal) {
+    async run(task, onOutput, signal) {
+      await spec.prepare?.(task).catch(() => {});
       return new Promise<AdapterResult>((resolve) => {
         let stdout = '';
         let stderr = '';
