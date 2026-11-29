@@ -22,3 +22,11 @@ export function loadWorkforces(): Record<Mode, Workforce> {
 
 /** True when the user hasn't defined anything yet: the cue for first-run setup. */
 export const isEmpty = (wf: Workforce) => wf.specialists.size === 0 && wf.projects.length === 0;
+
+/** Fetch the user's workforce from the local conductor (live, unlike the build-time glob). */
+export async function fetchMyWorkforce(): Promise<Workforce> {
+  const res = await fetch('/api/workforce/');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const f = (await res.json()) as { specialists: SourceFile[]; projects: SourceFile[] };
+  return buildWorkforce(f.specialists, f.projects);
+}

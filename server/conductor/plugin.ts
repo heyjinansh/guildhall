@@ -11,7 +11,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { PROVIDERS } from '../../src/core/providers';
+import fs from 'node:fs';
+import path from 'node:path';
 import { readJson, sendError, sendJson } from '../http';
+import { readWorkforceFiles } from '../workforceFiles';
 import { createAdapters } from './adapters';
 import { detectProviders, Exec, realExec } from './detect';
 import { Ledger } from './ledger';
@@ -38,6 +41,22 @@ export function conductorApi(): Plugin {
       const ledger = await Ledger.open(root);
       const installed = (await detectProviders()).filter((s) => s.installed).map((s) => s.id);
       const service = new ConductorService(root, new Router(createAdapters(installed), ledger, () => readPrefs(root)));
+
+      // Tell browsers when workforce files change, so the map updates without a page reload.
+      let debounce: ReturnType<typeof setTimeout> | undefined;
+      try {
+        fs.watch(path.join(root, 'workforce'), { recursive: true }, () => {
+          clearTimeout(debounce);
+          debounce = setTimeout(() => service.broadcast({ type: 'workforce-changed', at: Date.now() }), 150);
+        });
+      } catch {
+        /* recursive watch unsupported: users can refresh manually */
+      }
+
+      server.middlewares.use('/api/workforce', (req: IncomingMessage, res: ServerResponse, next) => {
+        if (req.method === 'GET' && (req.url === '/' || req.url === '')) return sendJson(res, 200, readWorkforceFiles(root));
+        next();
+      });
 
       server.middlewares.use('/api/providers', async (req: IncomingMessage, res: ServerResponse, next) => {
         try {

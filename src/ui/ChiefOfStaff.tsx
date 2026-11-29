@@ -62,7 +62,7 @@ export function ChiefOfStaff({ mine, library }: Props) {
       if (!r.ok) throw new Error(r.error);
       done.push(`Project: ${project.name}`);
       setCreated(done);
-      setTimeout(() => window.location.reload(), 1200);
+      // The conductor notices the new files and the map refreshes in place.
     } catch (e) {
       setError((e as Error).message);
       setCreated(done);

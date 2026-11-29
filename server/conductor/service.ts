@@ -34,6 +34,11 @@ export class ConductorService {
     return () => this.listeners.delete(fn);
   }
 
+  /** Send an event to every connected browser. */
+  broadcast(e: RuntimeEvent) {
+    this.emit(e);
+  }
+
   private emit(e: RuntimeEvent) {
     for (const l of this.listeners) l(e);
   }

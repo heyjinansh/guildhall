@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isEmpty, loadWorkforces, Mode } from '../core/loadWorkforce';
+import { fetchMyWorkforce, isEmpty, loadWorkforces, Mode } from '../core/loadWorkforce';
+import type { Workforce } from '../core/workforce';
 import { ConductorRuntime } from '../runtime/conductor';
 import { SimulatedRuntime } from '../runtime/simulated';
 import type { AgentRuntime } from '../runtime/types';
@@ -35,9 +36,16 @@ function initialMode(mineEmpty: boolean): Mode {
 }
 
 export function App() {
-  const workforces = useMemo(loadWorkforces, []);
-  const [mode, setModeState] = useState<Mode>(() => initialMode(isEmpty(workforces.mine)));
+  const bundled = useMemo(loadWorkforces, []);
+  // Your workforce is loaded live from the conductor (falls back to the bundled copy in a static build).
+  const [mine, setMine] = useState<Workforce>(bundled.mine);
+  const workforces = { demo: bundled.demo, mine };
+  const [mode, setModeState] = useState<Mode>(() => initialMode(isEmpty(bundled.mine)));
   const workforce = workforces[mode];
+  const reloadMine = () => fetchMyWorkforce().then(setMine).catch(() => {});
+  useEffect(() => {
+    reloadMine();
+  }, []);
   // The demo is always simulated; your workforce runs on your own AI tools via the local conductor.
   const runtime: AgentRuntime = useMemo(() => (mode === 'demo' ? new SimulatedRuntime() : new ConductorRuntime()), [mode]);
   const [running, setRunning] = useState(true);
@@ -77,7 +85,14 @@ export function App() {
     setModeState(m);
   };
 
-  useEffect(() => runtime.subscribe(dispatch), [runtime]);
+  useEffect(
+    () =>
+      runtime.subscribe((e) => {
+        if (e.type === 'workforce-changed') reloadMine();
+        dispatch(e);
+      }),
+    [runtime],
+  );
   useEffect(() => {
     if (running) runtime.start(workforce);
     else runtime.stop();

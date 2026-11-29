@@ -62,7 +62,7 @@ export function Onboarding({ library, onOpenDemo }: Props) {
       log.push(`Project: ${def.name} (${r.file})`);
       setStatus({ busy: false, log: [...log] });
       // The dev server picks up the new files and reloads the map.
-      setTimeout(() => window.location.reload(), 900);
+      // The conductor notices the new files and the map refreshes in place.
     } catch (e) {
       setStatus({ busy: false, log, error: (e as Error).message });
     }

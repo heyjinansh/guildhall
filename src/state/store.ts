@@ -45,6 +45,10 @@ const notify = () => subs.forEach((s) => s());
 
 export function dispatch(e: RuntimeEvent) {
   const log = [e, ...state.log].slice(0, LOG_MAX);
+  if (e.type === 'workforce-changed') {
+    notify();
+    return;
+  }
   switch (e.type) {
     case 'status':
       state = {

@@ -54,7 +54,9 @@ export type RunEvent =
   /** Streaming output from the agent. */
   | { type: 'output'; at: number; projectId: string; agentId: string; chunk: string }
   /** The task finished. */
-  | { type: 'result'; at: number; projectId: string; agentId: string; ok: boolean; text: string; provider?: ProviderId };
+  | { type: 'result'; at: number; projectId: string; agentId: string; ok: boolean; text: string; provider?: ProviderId }
+  /** Files in workforce/ changed (by an agent or by hand); the UI should reload them. */
+  | { type: 'workforce-changed'; at: number };
 
 export type Listener = (e: RuntimeEvent) => void;
 
