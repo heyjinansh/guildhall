@@ -6,7 +6,7 @@
  * Pure functions only; the conductor runs the prompt through the user's AI tools.
  */
 import { z } from 'zod';
-import { ChannelKind, ProjectDef, Specialist, SpecialistSchema } from './schema';
+import { ChannelKind, DEFAULT_LIMITS, ProjectDef, Specialist, SpecialistSchema } from './schema';
 import { slug } from './starter';
 
 export const CHIEF_OF_STAFF = {
@@ -171,6 +171,7 @@ export function planToFiles(
     status: 'active',
     color: '#3dd6a3',
     spec: plan.project.spec,
+    limits: DEFAULT_LIMITS,
     generalist: { name: plan.generalist.name, emoji: plan.generalist.emoji, instructions: '', knowledge: [], goals: plan.project.goals },
     team,
     channels,

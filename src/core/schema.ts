@@ -84,6 +84,24 @@ export const ProjectSchema = z.object({
   color: z.string().default('#3dd6a3'),
   /** The project specification the generalist owns (markdown). */
   spec: z.string().default(''),
+  /**
+   * Parent project id. A sub-project is run by its own generalist, can read its
+   * parent's vault, and inherits the parent's persona and limits.
+   */
+  parent: Id.optional(),
+  /** Which side of your life this belongs to, e.g. Work or Personal. Shown as a badge everywhere. */
+  persona: z
+    .object({ name: z.string(), emoji: z.string().default('🏷️'), color: z.string().default('#7aa2ff') })
+    .optional(),
+  /** Guardrails for what generalists may do on their own (set on a top-level project). */
+  limits: z
+    .object({
+      /** Deepest level of sub-projects (a top-level project is level 0). */
+      maxDepth: z.number().int().min(0).max(10).default(3),
+      /** Most agents in any one project, including hires. */
+      maxAgents: z.number().int().min(1).max(100).default(8),
+    })
+    .default({}),
   generalist: z.object({
     name: z.string(),
     emoji: z.string().default('🧭'),
@@ -105,6 +123,9 @@ export const ProjectSchema = z.object({
         name: z.string().optional(),
         /** Project-specific instructions layered on top of the template. */
         notes: z.string().optional(),
+        /** Set when an agent hired this replica (agent id), for the audit trail. */
+        hiredBy: z.string().optional(),
+        hiredAt: z.string().optional(),
       }),
     )
     .default([]),
@@ -125,3 +146,5 @@ export const ProjectSchema = z.object({
     .default([]),
 });
 export type ProjectDef = z.infer<typeof ProjectSchema>;
+
+export const DEFAULT_LIMITS: ProjectDef['limits'] = { maxDepth: 3, maxAgents: 8 };

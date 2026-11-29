@@ -2,7 +2,7 @@
  * Turns first-run setup answers into workforce files. Pure, so it can be tested
  * without a browser or server.
  */
-import type { ProjectDef, Specialist } from './schema';
+import { DEFAULT_LIMITS, type ProjectDef, type Specialist } from './schema';
 
 export interface StarterPick {
   template: string;
@@ -49,6 +49,7 @@ export function buildStarterProject(a: StarterAnswers): ProjectDef {
     status: 'active',
     color: '#3dd6a3',
     spec: a.spec.trim(),
+    limits: DEFAULT_LIMITS,
     generalist: {
       name: a.generalistName.trim() || `${a.projectName.trim()} Lead`,
       emoji: '🧭',

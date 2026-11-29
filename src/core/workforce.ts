@@ -44,6 +44,17 @@ export interface ResolvedProject {
   def: ProjectDef;
   agents: AgentInstance[];
   channels: Channel[];
+  /** Position in the project tree. */
+  tree: {
+    parentId: string | null;
+    rootId: string;
+    depth: number;
+    childIds: string[];
+    /** Persona inherited from the top-level project. */
+    persona?: ProjectDef['persona'];
+    /** Limits inherited from the top-level project. */
+    limits: ProjectDef['limits'];
+  };
 }
 
 export interface Workforce {
@@ -91,6 +102,7 @@ export function buildWorkforce(specialistFiles: SourceFile[], projectFiles: Sour
     }
   }
   projects.sort((a, b) => a.def.name.localeCompare(b.def.name));
+  resolveTree(projects, (m) => errors.push(m));
 
   return { specialists, projects, errors };
 }
@@ -191,7 +203,50 @@ function resolveProject(
     link(c.from, c.to, c.carries, false, c.note);
   }
 
-  return { def, agents, channels };
+  return {
+    def,
+    agents,
+    channels,
+    tree: { parentId: def.parent ?? null, rootId: def.id, depth: 0, childIds: [], persona: def.persona, limits: def.limits },
+  };
+}
+
+/** Link sub-projects to parents; inherit persona and limits from the top-level project. */
+function resolveTree(projects: ResolvedProject[], report: (msg: string) => void) {
+  const byId = new Map(projects.map((p) => [p.def.id, p]));
+  for (const p of projects) {
+    if (p.tree.parentId && !byId.has(p.tree.parentId)) {
+      report(`${p.def.id}: unknown parent project "${p.tree.parentId}"; treated as top-level`);
+      p.tree.parentId = null;
+    }
+  }
+  for (const p of projects) {
+    const seen = new Set<string>([p.def.id]);
+    let cur = p;
+    let depth = 0;
+    while (cur.tree.parentId) {
+      const parent = byId.get(cur.tree.parentId)!;
+      if (seen.has(parent.def.id)) {
+        report(`${p.def.id}: parent cycle detected; treated as top-level`);
+        p.tree.parentId = null;
+        cur = p;
+        depth = 0;
+        break;
+      }
+      seen.add(parent.def.id);
+      cur = parent;
+      depth++;
+    }
+    p.tree.rootId = cur.def.id;
+    p.tree.depth = depth;
+    p.tree.persona = cur.def.persona;
+    p.tree.limits = cur.def.limits;
+  }
+  for (const p of projects) {
+    if (p.tree.parentId) byId.get(p.tree.parentId)!.tree.childIds.push(p.def.id);
+    if (p.tree.depth > p.tree.limits.maxDepth) report(`${p.def.id}: deeper than the limit of ${p.tree.limits.maxDepth} sub-project levels`);
+    if (p.agents.length > p.tree.limits.maxAgents) report(`${p.def.id}: ${p.agents.length} agents exceeds the limit of ${p.tree.limits.maxAgents}`);
+  }
 }
 
 /** How many projects each specialist template is cloned into. */
