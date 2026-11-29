@@ -240,3 +240,23 @@ button.attention { border-color: var(--accent); color: var(--accent); animation:
 .health-test.ok { color: var(--ok); font-size: 12px; }
 .health-test.bad { color: #ffc2c2; font-size: 12px; }
 .tool-says { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 11px; color: var(--text); max-height: 140px; overflow: auto; margin: 4px 0 0; }
+
+/* Connections */
+.modal.wide { width: min(860px, calc(100vw - 32px)); }
+.conn-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.conn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.conn-head { display: flex; gap: 10px; align-items: flex-start; }
+.conn-emoji { font-size: 20px; }
+.conn-title { flex: 1; min-width: 0; }
+.conn-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; color: var(--muted); }
+.conn-meta code { margin-right: 4px; }
+.conn-setup, .conn-form { margin-top: 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.conn-setup h3, .conn-form h3 { margin: 0 0 6px; }
+.conn-setup ol { padding-left: 18px; line-height: 1.6; }
+.check { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+.check.sub { margin-left: 22px; }
+.access-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.access-project { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 8px; }
+.env-row { align-items: center; margin-top: 4px; }
+.env-row input { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.approval-details { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 6px; font-size: 12px; max-height: 260px; overflow: auto; }

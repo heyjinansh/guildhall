@@ -1,19 +1,28 @@
-/** Everything agents asked for that needs your say-so: reading other vaults, new kinds of specialist. */
+/** Everything agents asked for that needs your say-so: sending email, reading other vaults, new kinds of specialist, new Telegram users. */
 import { useCallback, useEffect, useState } from 'react';
 import { useLive } from '../state/store';
 
 interface Request {
   id: string;
   at: string;
-  kind: 'read' | 'new-specialist';
+  kind: 'read' | 'new-specialist' | 'action' | 'pair';
   projectId: string;
   agentId: string;
   target?: string;
   summary: string;
   reason?: string;
+  details?: string;
+  result?: string;
   status: 'pending' | 'approved' | 'denied';
   decision?: 'once' | 'always' | 'deny';
 }
+
+const KIND_LABEL: Record<Request['kind'], string> = {
+  action: '✋ Action',
+  read: '🔐 Vault access',
+  'new-specialist': '🆕 New specialist',
+  pair: '🤝 New Telegram user',
+};
 
 export function useApprovals() {
   const [requests, setRequests] = useState<Request[]>([]);
@@ -54,22 +63,24 @@ export function ApprovalsInbox({ requests, reload, onClose }: { requests: Reques
         </header>
         <div className="modal-body">
           <p className="muted">
-            Agents can’t move information between unrelated projects, or create new kinds of specialist, without you.
+            Agents can’t send or change anything in your connected accounts, move information between unrelated projects, or
+            create new kinds of specialist without you. If you paired a Telegram bot, these also arrive on your phone.
           </p>
           {error && <div className="result err">{error}</div>}
           {pending.length === 0 && <p>Nothing waiting for you.</p>}
           <ul className="approvals">
             {pending.map((r) => (
               <li key={r.id} className="approval">
-                <div className="approval-kind">{r.kind === 'read' ? '🔐 Vault access' : '🆕 New specialist'}</div>
+                <div className="approval-kind">{KIND_LABEL[r.kind]}</div>
                 <div className="approval-summary">{r.summary}</div>
                 <div className="muted small">
                   Asked by <code>{r.agentId}</code> in <code>{r.projectId}</code> · {new Date(r.at).toLocaleString()}
                 </div>
                 {r.reason && <div className="approval-reason">“{r.reason}”</div>}
+                {r.details && <div className="approval-details">{r.details}</div>}
                 <div className="approval-actions">
                   <button onClick={() => decide(r.id, 'deny')}>Deny</button>
-                  {r.kind === 'read' ? (
+                  {r.kind === 'read' || r.kind === 'action' ? (
                     <>
                       <button onClick={() => decide(r.id, 'once')}>Allow once</button>
                       <button className="primary-sm" onClick={() => decide(r.id, 'always')}>Always allow</button>
@@ -89,6 +100,7 @@ export function ApprovalsInbox({ requests, reload, onClose }: { requests: Reques
                   <li key={r.id}>
                     <span className={r.status === 'approved' ? 'ok' : 'warn'}>{r.status === 'approved' ? (r.decision === 'always' ? 'Always allowed' : 'Allowed') : 'Denied'}</span>{' '}
                     {r.summary}
+                    {r.result && <div className="muted small">→ {r.result}</div>}
                   </li>
                 ))}
               </ul>

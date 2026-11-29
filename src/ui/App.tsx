@@ -8,6 +8,7 @@ import { dispatch, resetLive } from '../state/store';
 import { CreatePanel } from './CreatePanel';
 import { GuildPanel } from './GuildPanel';
 import { ApprovalsInbox, useApprovals } from './ApprovalsInbox';
+import { ConnectionsPanel } from './ConnectionsPanel';
 import { Inspector } from './Inspector';
 import { PersonaBadge } from './PersonaBadge';
 import { Onboarding } from './Onboarding';
@@ -56,6 +57,7 @@ export function App() {
   const [creating, setCreating] = useState(false);
   const [showProviders, setShowProviders] = useState(false);
   const [showApprovals, setShowApprovals] = useState(false);
+  const [showConnections, setShowConnections] = useState(false);
   const approvals = useApprovals();
   // Auto-start the tour the first time someone lands in the demo.
   const [tour, setTour] = useState<number | null>(() => (mode === 'demo' && !tourSeen() ? 0 : null));
@@ -151,6 +153,7 @@ export function App() {
             🔔 Approvals{approvals.pending.length ? ` (${approvals.pending.length})` : ''}
           </button>
         )}
+        {mode === 'mine' && <button onClick={() => setShowConnections(true)}>🔌 Connections</button>}
         {mode === 'mine' && <button onClick={() => setShowProviders(true)}>⚡ AI tools</button>}
         {mode === 'mine' && <button onClick={() => setCreating(true)}>＋ Create</button>}
         <span className="muted">Runtime: {runtime.name}</span>
@@ -214,6 +217,7 @@ export function App() {
           }}
         />
       )}
+      {showConnections && <ConnectionsPanel workforce={mine} onClose={() => setShowConnections(false)} />}
       {showApprovals && <ApprovalsInbox requests={approvals.requests} reload={approvals.reload} onClose={() => setShowApprovals(false)} />}
       {showProviders && (
         <div className="modal-backdrop" onClick={() => setShowProviders(false)}>
