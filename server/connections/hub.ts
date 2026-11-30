@@ -29,7 +29,8 @@ import { gdriveDriver } from './gdrive';
 import { gmailDriver } from './gmail';
 import { GoogleSignIn, parseGoogleClient, readGoogleClient } from './google';
 import { imapDriver } from './imap';
-import { discoverMac, macDriver, osascriptRunner, OsaRunner } from './mac';
+import { discoverMac, gateRunner, macDriver, osascriptRunner, OsaRunner } from './mac';
+import { MacAppConsent, turnedOffMessage } from './macApps';
 import { mcpDriver } from './mcpProxy';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
 import { telegramDriver, TelegramDriver, TelegramHooks, TelegramUser } from './telegram';
@@ -47,6 +48,8 @@ export interface HubDeps {
   log?: (msg: string) => void;
   /** Runs osascript for Mac Mail & Calendar views (replaced in tests). */
   osascript?: OsaRunner;
+  /** Which Mac apps you've allowed (default: .guildhall/mac-apps.json). */
+  macApps?: MacAppConsent;
 }
 
 interface Loaded {
@@ -73,12 +76,14 @@ export class ConnectionHub {
   private fetchFn: typeof fetch;
   private log: (msg: string) => void;
   private osascript: OsaRunner;
+  readonly macApps: MacAppConsent;
 
   constructor(private d: HubDeps) {
     this.fetchFn = d.fetch ?? fetch;
     this.log = d.log ?? ((m) => console.warn(`[guildhall] ${m}`));
     this.google = new GoogleSignIn(d.secrets, this.fetchFn);
-    this.osascript = d.osascript ?? osascriptRunner();
+    this.macApps = d.macApps ?? MacAppConsent.at(d.root);
+    this.osascript = gateRunner(d.osascript ?? osascriptRunner(), this.macBlocked);
     d.approvals.onChange((r) => {
       if (r.status === 'pending' && !r.result) void this.notify(r);
     });
@@ -345,8 +350,11 @@ export class ConnectionHub {
   }
 
   /** The Mail accounts, calendars and contact groups on this Mac, for the view form. */
+  /** Why Guildhall may not touch this Mac app right now, or null if it may. */
+  private macBlocked = (app: 'Mail' | 'Calendar' | 'Contacts') => (this.macApps.allowed(app) ? null : turnedOffMessage(app, this.macApps.get()[app]));
+
   discoverMac() {
-    return discoverMac(this.osascript);
+    return discoverMac(this.osascript, this.macBlocked);
   }
 
   async setGoogleClient(input: { json?: string; clientId?: string; clientSecret?: string }) {

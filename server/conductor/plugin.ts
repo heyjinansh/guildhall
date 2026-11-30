@@ -22,6 +22,8 @@
  *   POST /api/schedules/<id>/run → run now (202; the result arrives in the list)
  *   GET  /api/schedules/<id>/runs → recent runs and skips
  *   GET  /api/connections/mac/discover   → this Mac's Mail accounts, calendars, contact groups
+ *   GET  /api/connections/mac/apps       → { mac, apps }: which Mac apps you've allowed ("yes"/"no"/unset)
+ *   PUT  /api/connections/mac/apps       body: { Mail?: "yes"|"no"|null, … } → saves your answers
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
@@ -247,6 +249,8 @@ export function conductorApi(): Plugin {
             return sendJson(res, 200, await hub.save(body.connection, body.secrets));
           }
           if (req.method === 'GET' && p === '/mac/discover') return sendJson(res, 200, await hub.discoverMac());
+          if (p === '/mac/apps' && req.method === 'GET') return sendJson(res, 200, { mac: process.platform === 'darwin', apps: hub.macApps.get() });
+          if (p === '/mac/apps' && req.method === 'PUT') return sendJson(res, 200, { mac: process.platform === 'darwin', apps: hub.macApps.set(await readJson(req)) });
           if (req.method === 'PUT' && p === '/google-client') {
             await hub.setGoogleClient((await readJson(req)) as never);
             return sendJson(res, 200, { ok: true });

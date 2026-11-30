@@ -19,7 +19,7 @@ import { expand, parseRule } from './recurrence';
 import { argStr, CallResult, ConnError, ConnStatus, ConnTool, Driver, str } from './types';
 
 export type MacDef = z.infer<typeof MacConnection>;
-type App = 'Mail' | 'Calendar' | 'Contacts';
+export type App = 'Mail' | 'Calendar' | 'Contacts';
 
 // ---------------------------------------------------------------- runner
 
@@ -217,6 +217,19 @@ export function explain(app: App, message: string, number?: number): ConnError {
 
 const TIMEOUTS: Record<App, number> = { Mail: 45_000, Calendar: 60_000, Contacts: 30_000 };
 
+/**
+ * Wraps a runner so it refuses, without running anything, any op for an app
+ * `blocked` names a reason for. Used so Guildhall never touches (and macOS
+ * never prompts for) an app you haven't allowed.
+ */
+export function gateRunner(run: OsaRunner, blocked: (app: App) => string | null): OsaRunner {
+  return (script, input, opts) => {
+    const app = OP_APP[(input as { op?: string }).op ?? ''];
+    const why = app ? blocked(app) : null;
+    return why ? Promise.reject(new ConnError(why)) : run(script, input, opts);
+  };
+}
+
 /** Run one op and unwrap its JSON reply. */
 export async function osa<T>(run: OsaRunner, op: string, input: Record<string, unknown> = {}): Promise<T> {
   const app = OP_APP[op];
@@ -242,23 +255,28 @@ export async function osa<T>(run: OsaRunner, op: string, input: Record<string, u
 // ---------------------------------------------------------------- discovery (for the form)
 
 export interface MacDiscovery {
-  mail: { accounts: { name: string; emails: string[]; enabled: boolean }[]; error?: string };
-  calendars: { calendars: { name: string; writable: boolean }[]; error?: string };
-  contacts: { groups: string[]; error?: string };
+  mail: { accounts: { name: string; emails: string[]; enabled: boolean }[]; error?: string; off?: boolean };
+  calendars: { calendars: { name: string; writable: boolean }[]; error?: string; off?: boolean };
+  contacts: { groups: string[]; error?: string; off?: boolean };
 }
 
 /** What this Mac has, each app on its own so one refusal doesn't hide the rest. */
-export async function discoverMac(run: OsaRunner): Promise<MacDiscovery> {
-  const safe = <T>(p: Promise<T>) => p.then((v) => ({ v }), (e: Error) => ({ error: e.message }));
+export async function discoverMac(run: OsaRunner, blocked: (app: App) => string | null = () => null): Promise<MacDiscovery> {
+  type R<T> = { v: T } | { error: string; off?: boolean };
+  const ask = <T>(app: App, op: string): Promise<R<T>> => {
+    const why = blocked(app);
+    if (why) return Promise.resolve({ error: why, off: true });
+    return osa<T>(run, op).then((v) => ({ v }), (e: Error) => ({ error: e.message }));
+  };
   const [m, c, g] = await Promise.all([
-    safe(osa<MacDiscovery['mail']['accounts']>(run, 'mailAccounts')),
-    safe(osa<MacDiscovery['calendars']['calendars']>(run, 'calendars')),
-    safe(osa<string[]>(run, 'groups')),
+    ask<MacDiscovery['mail']['accounts']>('Mail', 'mailAccounts'),
+    ask<MacDiscovery['calendars']['calendars']>('Calendar', 'calendars'),
+    ask<string[]>('Contacts', 'groups'),
   ]);
   return {
-    mail: 'v' in m ? { accounts: m.v } : { accounts: [], error: m.error },
-    calendars: 'v' in c ? { calendars: dedupe(c.v) } : { calendars: [], error: c.error },
-    contacts: 'v' in g ? { groups: [...new Set(g.v)] } : { groups: [], error: g.error },
+    mail: 'v' in m ? { accounts: m.v } : { accounts: [], ...m },
+    calendars: 'v' in c ? { calendars: dedupe(c.v) } : { calendars: [], ...c },
+    contacts: 'v' in g ? { groups: [...new Set(g.v)] } : { groups: [], ...g },
   };
 }
 

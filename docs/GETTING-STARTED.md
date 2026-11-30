@@ -45,12 +45,15 @@ Each connection (a Mac view, or a single Gmail or Yahoo inbox, below) is then gi
 **Easiest of all: a Mac Mail & Calendar view (Gmail, Yahoo, iCloud… together).** If your accounts are
 already in the Mac's Mail, Calendar and Contacts apps, Guildhall can use them through those apps: no
 passwords, tokens or developer setup, and one place to add accounts (System Settings → Internet Accounts).
+0. When you first open Guildhall on a Mac, it asks which of Mail, Calendar and Contacts it may use. An app
+   you say **No** to is never touched and never asked about again; change your answers in
+   **🔌 Connections → Mac apps**. (The answers live in `.guildhall/mac-apps.json`, so a fresh clone asks again.)
 1. **＋ Mac Mail & Calendar view**. Guildhall lists the Mail accounts, calendars and contact groups on this Mac.
 2. Tick only what this view covers, name it (e.g. *Work view*: work Gmail + Work calendar), tick the agents
    that may use it, Save. Make another view for other agents (e.g. *Family view*: iCloud + Family calendar).
    Agents can't reach an account or calendar outside their view, even by naming it.
 3. The first time, macOS asks whether the app Guildhall runs in (Terminal, if you started it with
-   `npm run dev` there) may control Mail, Calendar and Contacts. Click **OK**. If you clicked *Don't Allow*,
+   `npm run dev` there) may control each app you allowed. Click **OK**. If you clicked *Don't Allow*,
    switch it on in **System Settings → Privacy & Security → Automation**, then press **Test**.
 
 Agents get `search_mail` and `read_mail` (inbox), `list_events` (repeating events included),

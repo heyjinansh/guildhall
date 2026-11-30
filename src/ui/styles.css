@@ -368,3 +368,9 @@ button.attention { border-color: var(--accent); color: var(--accent); animation:
 .live-work .msg-body { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .spin { display: inline-block; width: 9px; height: 9px; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Mac apps: asked once, changeable in Connections */
+.mac-app-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line, #e5e5e5); }
+.mac-app-row .seg { flex-shrink: 0; min-width: 140px; margin: 0; }
+.mac-app-toggle { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; }
+.modal .row-end { display: flex; justify-content: flex-end; margin-top: 12px; }

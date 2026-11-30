@@ -2,6 +2,7 @@
  * Connections: your outside accounts (Gmail and Yahoo / IMAP inboxes, Google Drives, Telegram bots, your own
  * MCP plugins) and exactly which agents may use each one.
  */
+import { MacAppsSettings } from './MacApps';
 import { useEffect, useMemo, useState } from 'react';
 import { Connection, ConnectionKind, IMAP_PRESETS, IMAP_PROVIDERS, ImapProvider, KIND_LABELS, MailServer, WritePolicy } from '../core/connections';
 import { slug } from '../core/starter';
@@ -118,6 +119,7 @@ export function ConnectionsPanel({ workforce, onClose }: { workforce: Workforce;
             tokens: Guildhall keeps them ({data?.secretsIn ?? '…'}) and makes every call for them.
           </p>
           {error && <div className="result err">{error}</div>}
+          <MacAppsSettings />
           {data?.errors.length ? <div className="result err">{data.errors.join('\n')}</div> : null}
 
           {editing ? (

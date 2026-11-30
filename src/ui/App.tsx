@@ -10,6 +10,7 @@ import { GuildPanel } from './GuildPanel';
 import { ApprovalsInbox, useApprovals } from './ApprovalsInbox';
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { SchedulesPanel } from './SchedulesPanel';
+import { MacAppsPrompt } from './MacApps';
 import { Inspector } from './Inspector';
 import { PersonaBadge } from './PersonaBadge';
 import { Onboarding } from './Onboarding';
@@ -250,6 +251,7 @@ export function App() {
           }}
         />
       )}
+      {mode === 'mine' && <MacAppsPrompt />}
       {showSchedules && <SchedulesPanel workforce={mine} onClose={() => setShowSchedules(false)} />}
       {showConnections && <ConnectionsPanel workforce={mine} onClose={() => setShowConnections(false)} />}
       {showApprovals && <ApprovalsInbox requests={approvals.requests} reload={approvals.reload} onClose={() => setShowApprovals(false)} />}

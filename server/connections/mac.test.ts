@@ -164,7 +164,10 @@ describe('mac view through the hub', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guildhall-mac-'));
     const f = fake({ compose: { from: 'me@yahoo.com' }, mailAccounts: [{ name: 'Yahoo', emails: ['me@yahoo.com'], enabled: true }] });
     const approvals = new Approvals();
-    const hub = new ConnectionHub({ root, secrets: new MemoryStore(), approvals, osascript: f.run, decide: async () => { throw new Error('unused'); }, ask: async () => ({ ok: true, text: '' }), log: () => {} });
+    const { MacAppConsent } = await import('./macApps');
+    const macApps = MacAppConsent.at(root);
+    macApps.set({ Mail: 'yes', Calendar: 'yes', Contacts: 'yes' });
+    const hub = new ConnectionHub({ root, secrets: new MemoryStore(), approvals, osascript: f.run, macApps, decide: async () => { throw new Error('unused'); }, ask: async () => ({ ok: true, text: '' }), log: () => {} });
     try {
       await hub.save({ id: 'family', name: 'Family view', kind: 'mac', mail: { accounts: ['Yahoo'] }, access: ['home/ea'] });
       const ea = { projectId: 'home', agentId: 'ea' };
@@ -184,5 +187,37 @@ describe('mac view through the hub', () => {
     } finally {
       hub.stop();
     }
+  });
+});
+
+describe('Mac app consent', () => {
+  it('never touches an app you have not allowed, and remembers a no', async () => {
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { MacAppConsent, turnedOffMessage } = await import('./macApps');
+    const { gateRunner } = await import('./mac');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'guildhall-macapps-'));
+    const consent = MacAppConsent.at(root);
+    expect(consent.get()).toEqual({});
+    consent.set({ Mail: 'yes', Contacts: 'no' });
+    // Read back from disk, as a restart would.
+    const again = MacAppConsent.at(root);
+    expect(again.get()).toEqual({ Mail: 'yes', Contacts: 'no' });
+
+    const f = fake({ mailAccounts: [{ name: 'Yahoo', emails: [], enabled: true }], calendars: [], groups: ['Family'] });
+    const blocked = (app: 'Mail' | 'Calendar' | 'Contacts') => (again.allowed(app) ? null : turnedOffMessage(app, again.get()[app]));
+    const d = await discoverMac(gateRunner(f.run, blocked), blocked);
+    expect(d.mail.accounts).toHaveLength(1);
+    expect(d.contacts).toMatchObject({ off: true, error: expect.stringMatching(/turned Contacts off/) });
+    expect(d.calendars).toMatchObject({ off: true, error: expect.stringMatching(/hasn't been allowed/) });
+    expect(f.calls.map((c) => c.op)).toEqual(['mailAccounts']);
+
+    const driver = macDriver({ def: MacConnection.parse({ id: 'v', name: 'V', kind: 'mac', contacts: { all: true } }) }, gateRunner(f.run, blocked));
+    await expect(driver.call('find_contacts', { query: 'sam' })).rejects.toThrow(/turned Contacts off/);
+    expect(f.calls.map((c) => c.op)).toEqual(['mailAccounts']);
+
+    again.set({ Contacts: null });
+    expect(again.get()).toEqual({ Mail: 'yes' });
   });
 });
