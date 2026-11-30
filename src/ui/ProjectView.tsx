@@ -25,7 +25,15 @@ export function ProjectView({ project, selectedAgent, onSelectAgent }: Props) {
   const pos = useMemo(() => layoutProject(project.agents), [project]);
   const live = useLive((s) => s.agents);
   const inFlight = useLive((s) => s.inFlight);
-  const { handlers, transform } = usePanZoom({ x: window.innerWidth / 2 - 180, y: window.innerHeight / 2, k: 0.9 });
+  // Frame every agent (with room for its circle and label) so the whole team fits, phone or desktop.
+  const bounds = useMemo(() => {
+    const pts = [...pos.values()];
+    if (!pts.length) return undefined;
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    return { minX: Math.min(...xs) - 110, maxX: Math.max(...xs) + 110, minY: Math.min(...ys) - 60, maxY: Math.max(...ys) + 70 };
+  }, [pos]);
+  const { handlers, transform } = usePanZoom({ x: window.innerWidth / 2 - 180, y: window.innerHeight / 2, k: 0.9 }, bounds);
 
   const paths = useMemo(
     () =>

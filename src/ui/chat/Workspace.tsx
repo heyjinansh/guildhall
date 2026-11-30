@@ -40,14 +40,37 @@ export function Workspace({ workforce, runtime, route, navigate, approvals, relo
   const thread = routeThread(route);
   const project = route.view === 'team' ? (workforce.projects.find((p) => p.def.id === route.projectId) ?? null) : null;
   const agentId = route.view === 'team' ? route.agentId : undefined;
+  // On a phone only one pane fits: the list, the chat, or the visuals. Desktop shows all three and ignores this.
+  const [pane, setPane] = useState<PhonePane>('chat');
+  const openFromList = (r: Route) => {
+    navigate(r);
+    setPane('chat');
+  };
+  const pending = approvals.filter((a) => a.status === 'pending').length;
   return (
-    <main className="workspace">
-      <Sidebar workforce={workforce} route={route} navigate={navigate} pending={approvals.filter((a) => a.status === 'pending').length} />
+    <main className="workspace" data-pane={pane}>
+      <Sidebar workforce={workforce} route={route} navigate={openFromList} pending={pending} />
       <ChatPane key={thread} thread={thread} workforce={workforce} project={project} agentId={agentId} navigate={navigate} approvals={approvals} reloadApprovals={reloadApprovals} />
       <RightPane workforce={workforce} project={project} agentId={agentId} runtime={runtime} navigate={navigate} />
+      <nav className="phone-tabs" aria-label="Show">
+        {PHONE_PANES.map((p) => (
+          <button key={p.id} className={pane === p.id ? 'active' : ''} aria-current={pane === p.id} onClick={() => setPane(p.id)}>
+            <span aria-hidden>{p.icon}</span>
+            {p.label}
+            {p.id === 'list' && pending > 0 && <span className="badge">{pending}</span>}
+          </button>
+        ))}
+      </nav>
     </main>
   );
 }
+
+type PhonePane = 'list' | 'chat' | 'visuals';
+const PHONE_PANES: { id: PhonePane; label: string; icon: string }[] = [
+  { id: 'list', label: 'Team', icon: '👥' },
+  { id: 'chat', label: 'Chat', icon: '💬' },
+  { id: 'visuals', label: 'Visuals', icon: '🗺️' },
+];
 
 // ---------------------------------------------------------------- sidebar
 
