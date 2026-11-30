@@ -38,11 +38,26 @@ The right side shows the live **map** (who's busy), the team's **Tasks & data** 
 notes kept in Guildhall's database) and the selected person's **Profile**. Approval requests show up
 in the chats as cards with **Allow / Deny** buttons. Your browser's back and forward buttons work.
 
-Each inbox connection (Gmail or Yahoo, below) is then given to exactly one of those agents.
+Each connection (a Mac view, or a single Gmail or Yahoo inbox, below) is then given only to the agents that need it.
 
 ## 3. Connect accounts: 🔌 Connections
 
-**Easiest for email: an app password (Gmail, Yahoo, iCloud, Outlook).** No developer setup, like
+**Easiest of all: a Mac Mail & Calendar view (Gmail, Yahoo, iCloud… together).** If your accounts are
+already in the Mac's Mail, Calendar and Contacts apps, Guildhall can use them through those apps: no
+passwords, tokens or developer setup, and one place to add accounts (System Settings → Internet Accounts).
+1. **＋ Mac Mail & Calendar view**. Guildhall lists the Mail accounts, calendars and contact groups on this Mac.
+2. Tick only what this view covers, name it (e.g. *Work view*: work Gmail + Work calendar), tick the agents
+   that may use it, Save. Make another view for other agents (e.g. *Family view*: iCloud + Family calendar).
+   Agents can't reach an account or calendar outside their view, even by naming it.
+3. The first time, macOS asks whether the app Guildhall runs in (Terminal, if you started it with
+   `npm run dev` there) may control Mail, Calendar and Contacts. Click **OK**. If you clicked *Don't Allow*,
+   switch it on in **System Settings → Privacy & Security → Automation**, then press **Test**.
+
+Agents get `search_mail` and `read_mail` (inbox), `list_events` (repeating events included),
+`find_contacts`, and, with your approval by default, `draft_mail`, `send_mail` and `create_event`.
+Mail and Calendar open in the background when an agent uses them; on a Mac mini that stays on, that's fine.
+
+**Or, per inbox: an app password (Gmail, Yahoo, iCloud, Outlook).** No developer setup, like
 signing in to the Mail app. Your provider gives you a one-off password just for Guildhall:
 1. Turn on 2-step verification for the account if it isn't already.
 2. Make an app password: Gmail at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords),

@@ -121,7 +121,24 @@ export const McpConnection = z.object({
   readTools: z.array(z.string()).default([]),
 });
 
-export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, GdriveConnection, ImapConnection, TelegramConnection, McpConnection]);
+/**
+ * A view onto this Mac's Mail, Calendar and Contacts apps, which already hold
+ * your Gmail, Yahoo, iCloud… accounts. Each view names exactly which accounts,
+ * calendars and contact groups it covers, so different agents can get different
+ * views (a "Work view", a "Family view") without signing in to anything again.
+ */
+export const MacConnection = z.object({
+  ...base('ask'),
+  kind: z.literal('mac'),
+  /** Mail accounts, by the name Mail shows. Empty: no mail. */
+  mail: z.object({ accounts: z.array(z.string()).default([]) }).default({}),
+  /** Calendars, by name. Empty: no calendar. */
+  calendars: z.array(z.string()).default([]),
+  /** Contact groups, by name; `all` opens every contact. */
+  contacts: z.object({ groups: z.array(z.string()).default([]), all: z.boolean().default(false) }).default({}),
+});
+
+export const ConnectionSchema = z.discriminatedUnion('kind', [GmailConnection, GdriveConnection, ImapConnection, TelegramConnection, McpConnection, MacConnection]);
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type ConnectionKind = Connection['kind'];
 
@@ -155,5 +172,6 @@ export const KIND_LABELS: Record<ConnectionKind, { label: string; emoji: string 
   gdrive: { label: 'Google Drive', emoji: '📁' },
   imap: { label: 'Email (app password)', emoji: '📮' },
   telegram: { label: 'Telegram bot', emoji: '💬' },
+  mac: { label: 'Mac Mail & Calendar', emoji: '🍎' },
   mcp: { label: 'Other (MCP server)', emoji: '🔌' },
 };

@@ -29,6 +29,7 @@ import { gdriveDriver } from './gdrive';
 import { gmailDriver } from './gmail';
 import { GoogleSignIn, parseGoogleClient, readGoogleClient } from './google';
 import { imapDriver } from './imap';
+import { discoverMac, macDriver, osascriptRunner, OsaRunner } from './mac';
 import { mcpDriver } from './mcpProxy';
 import { GOOGLE_CLIENT_SECRET, secretName, SecretStore } from './secrets';
 import { telegramDriver, TelegramDriver, TelegramHooks, TelegramUser } from './telegram';
@@ -44,6 +45,8 @@ export interface HubDeps {
   decide: (id: string, decision: Decision) => Promise<ApprovalRequest>;
   fetch?: typeof fetch;
   log?: (msg: string) => void;
+  /** Runs osascript for Mac Mail & Calendar views (replaced in tests). */
+  osascript?: OsaRunner;
 }
 
 interface Loaded {
@@ -60,6 +63,7 @@ const SECRET_KEYS: Record<Connection['kind'], string[]> = {
   imap: ['app-password'],
   telegram: ['bot-token'],
   mcp: [],
+  mac: [],
 };
 
 export class ConnectionHub {
@@ -68,11 +72,13 @@ export class ConnectionHub {
   readonly google: GoogleSignIn;
   private fetchFn: typeof fetch;
   private log: (msg: string) => void;
+  private osascript: OsaRunner;
 
   constructor(private d: HubDeps) {
     this.fetchFn = d.fetch ?? fetch;
     this.log = d.log ?? ((m) => console.warn(`[guildhall] ${m}`));
     this.google = new GoogleSignIn(d.secrets, this.fetchFn);
+    this.osascript = d.osascript ?? osascriptRunner();
     d.approvals.onChange((r) => {
       if (r.status === 'pending' && !r.result) void this.notify(r);
     });
@@ -142,6 +148,8 @@ export class ConnectionHub {
         return imapDriver(ctx as DriverContext<typeof def>);
       case 'mcp':
         return mcpDriver(ctx as DriverContext<typeof def>);
+      case 'mac':
+        return macDriver({ def }, this.osascript);
       case 'telegram':
         return telegramDriver({
           ...(ctx as DriverContext<typeof def>),
@@ -175,7 +183,7 @@ export class ConnectionHub {
     const mine = this.forAgent(who);
     if (!mine.length) return '';
     const line = (c: Connection) => {
-      const acct = (c.kind === 'gmail' || c.kind === 'gdrive') && c.account ? ` (${c.account})` : c.kind === 'imap' ? ` (${c.email})` : '';
+      const acct = (c.kind === 'gmail' || c.kind === 'gdrive') && c.account ? ` (${c.account})` : c.kind === 'imap' ? ` (${c.email})` : c.kind === 'mac' ? ` (${macScope(c)})` : '';
       const w = c.permissions.write === 'allow' ? 'you may send/change things' : c.permissions.write === 'ask' ? 'sending or changing anything waits for the user’s approval' : 'read-only';
       return `- ${c.name}${acct}: ${KIND_LABELS[c.kind].label}; tools start with "${c.id}__"; ${w}.`;
     };
@@ -336,6 +344,11 @@ export class ConnectionHub {
     return { ...status, tools };
   }
 
+  /** The Mail accounts, calendars and contact groups on this Mac, for the view form. */
+  discoverMac() {
+    return discoverMac(this.osascript);
+  }
+
   async setGoogleClient(input: { json?: string; clientId?: string; clientSecret?: string }) {
     const c = parseGoogleClient(input);
     await this.d.secrets.set(GOOGLE_CLIENT_SECRET, JSON.stringify(c));
@@ -398,6 +411,17 @@ export class ConnectionHub {
     const header = `# ${KIND_LABELS[def.kind].label} connection. Credentials are in the ${this.d.secrets.where}, not in this file.\n`;
     await fsp.writeFile(target, header + stringify(def));
   }
+}
+
+function macScope(c: Extract<Connection, { kind: 'mac' }>) {
+  const q = (xs: string[]) => xs.map((x) => `"${x}"`).join(', ');
+  return [
+    c.mail.accounts.length ? `mail: ${q(c.mail.accounts)}` : '',
+    c.calendars.length ? `calendars: ${q(c.calendars)}` : '',
+    c.contacts.all ? 'all contacts' : c.contacts.groups.length ? `contact groups: ${q(c.contacts.groups)}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ') || 'nothing yet';
 }
 
 export function describeOutcome(r: ApprovalRequest): string {
